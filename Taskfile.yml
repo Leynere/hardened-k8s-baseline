@@ -1,0 +1,76 @@
+---
+version: "3"
+
+tasks:
+  default:
+    desc: List the available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install the pinned tools and the git hooks
+    cmds:
+      - mise install
+      - pre-commit install --install-hooks
+
+  lint:
+    desc: Run every pre-commit hook on all files, as CI does
+    cmds:
+      - pre-commit run --all-files --show-diff-on-failure
+
+  fmt:
+    desc: Rewrite Terraform and Terragrunt files in their canonical format
+    cmds:
+      - terraform fmt -recursive
+      - terragrunt hcl fmt
+
+  secrets:
+    desc: Scan the whole git history for secrets
+    cmds:
+      - gitleaks git --redact --verbose .
+
+  zizmor:
+    desc: Audit the GitHub workflows
+    cmds:
+      - zizmor --offline .
+
+  renovate-config:
+    desc: Validate the Renovate configuration
+    cmds:
+      - renovate-config-validator --strict renovate.json5
+
+  ci:
+    desc: Run every pull request check
+    cmds:
+      - task: lint
+      - task: secrets
+      - task: zizmor
+      - task: renovate-config
+
+  test:
+    desc: "Not implemented yet: see #9 and #11"
+    cmds: [{task: todo, vars: {NAME: test, ISSUE: "#9 and #11"}}]
+
+  plan:
+    desc: "Not implemented yet: see #3 and #7"
+    cmds: [{task: todo, vars: {NAME: plan, ISSUE: "#3 and #7"}}]
+
+  apply:
+    desc: "Not implemented yet: see #3 and #7"
+    cmds: [{task: todo, vars: {NAME: apply, ISSUE: "#3 and #7"}}]
+
+  merge:
+    desc: "Not implemented yet: see #4"
+    cmds: [{task: todo, vars: {NAME: merge, ISSUE: "#4"}}]
+
+  check-state:
+    desc: "Not implemented yet: see #2"
+    cmds: [{task: todo, vars: {NAME: check-state, ISSUE: "#2"}}]
+
+  todo:
+    internal: true
+    silent: true
+    cmds:
+      - 'echo "task {{.NAME}} is not implemented yet: see {{.ISSUE}}" >&2'
+      - exit 1

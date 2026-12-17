@@ -36,3 +36,8 @@ kubeconfig*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local tool state
+.task/
+mise.local.toml
+.mise.local.toml
