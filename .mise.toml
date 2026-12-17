@@ -22,4 +22,13 @@ actionlint = "1.7.12"
 shellcheck = "0.12.0"
 "pipx:zizmor" = "1.33.1"
 node = "24.24.0"
-"npm:renovate" = "45.28.5"
+# mise installs npm tools through aube, which refuses a package whose
+# release has no provenance when an earlier release had it.
+# @yarnpkg/libzip@3.2.2, in renovate's dependency tree, was published by
+# Yarn maintainer arcanis by hand instead of from CI, so it has none.
+# Reviewed on 2026-12-17: the tarball matches its registry checksum, the
+# release commit is yarnpkg/berry 2eb9830716, its only runtime change from
+# 3.2.1 is parentPath in ZipFS.js (upstream 794f94bae0), and it has no
+# install scripts. Only that exact version is exempt. Remove this exemption
+# once a libzip version with provenance ships.
+"npm:renovate" = { version = "45.28.5", trust_policy_excludes = ["@yarnpkg/libzip@3.2.2"] }
