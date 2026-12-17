@@ -53,10 +53,11 @@ hardened-k8s-baseline/
 ## Getting started
 
 1. Install [mise](https://mise.jdx.dev/).
-2. Run `mise install` to install the tool versions pinned in [`.mise.toml`](.mise.toml).
-3. Run `task setup` to install the tools and the git hooks.
-4. Run `task ci` to run every pull request check locally.
-5. Run `task --list` to see the other tasks. `test`, `plan`, `apply`, `merge` and `check-state` fail until the issue named in their description implements them.
+2. Activate mise in your shell, so that `task` and the tools the git hooks call are on your `PATH`: add `eval "$(mise activate bash)"` (or `zsh`, `fish`) to your shell's rc file, or put mise's shims directory on your `PATH` for non-interactive shells and git clients. Without it, prefix the commands below with `mise exec --`, for example `mise exec -- task setup`, and the git hooks fail with `command not found`.
+3. Run `mise install` to install the tool versions pinned in [`.mise.toml`](.mise.toml).
+4. Run `task setup` to install the tools and the git hooks.
+5. Run `task ci` to run every pull request check locally.
+6. Run `task --list` to see the other tasks. `test`, `plan`, `apply`, `merge` and `check-state` fail until the issue named in their description implements them.
 
 ## Updates
 
