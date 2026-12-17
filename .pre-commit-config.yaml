@@ -24,6 +24,10 @@ repos:
         name: forbidden values (.forbidden-values)
         entry: bash scripts/check-forbidden-values.sh
         language: system
+        # The default `types: [file]` skips symlinks, whose names and link
+        # texts are committed too.
+        types: []
+        types_or: [file, symlink]
 
       - id: terraform-fmt
         name: terraform fmt

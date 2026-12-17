@@ -12,8 +12,9 @@
 # worktree add`), which never has the ignored file, the hook reads the list of
 # the main checkout, so commits made there are checked too.
 #
-# The hook refuses a file whose name or content holds one of the values (fixed
-# string, case-insensitive), and never prints the value. It refuses every
+# The hook refuses a file whose name or content (for a symlink, its link text,
+# without following it) holds one of the values (fixed string,
+# case-insensitive), and never prints the value. It refuses every
 # commit when the list is tracked or not ignored, or when it is not UTF-8 (a
 # UTF-16 list, which Windows PowerShell 5.1 writes with `>` or `Out-File`,
 # would otherwise match nothing). A commit made with --no-verify skips it,
@@ -77,11 +78,23 @@ for file in "$@"; do
     continue
   fi
 
+  # Git commits a symlink as its link text: check that text, and never follow
+  # the link to whatever file it points at.
   rc=0
-  grep -qiF -e "$patterns" -- "$file" || rc=$?
+  if [[ -L "$file" ]]; then
+    if target="$(readlink -- "$file")"; then
+      grep -qiF -e "$patterns" <<<"$target" || rc=$?
+    else
+      rc=2
+    fi
+    what="the link target of $file"
+  else
+    grep -qiF -e "$patterns" -- "$file" || rc=$?
+    what="$file"
+  fi
   case "$rc" in
     0)
-      echo "forbidden-values: $file holds a value from .forbidden-values" >&2
+      echo "forbidden-values: $what holds a value from .forbidden-values" >&2
       status=1
       ;;
     1) ;;

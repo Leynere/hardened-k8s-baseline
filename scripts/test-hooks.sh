@@ -82,6 +82,18 @@ expect "a value in a file name is refused" 1 check "notes-$ip.txt"
 hidden "the file name message does not show the value"
 expect "matching ignores case" 1 check case.txt
 
+# Git commits a symlink as its link text. Windows without symlink rights
+# cannot create one, so these cases run on Linux and macOS, such as in CI.
+if ln -s "host_vars/$ip.yml" "$scratch/inventory.yml" 2>/dev/null && [[ -L "$scratch/inventory.yml" ]]; then
+  ln -s leak.txt "$scratch/pointer.txt"
+  expect "a value in a symlink's link text is refused" 1 check inventory.yml
+  hidden "the link text message does not show the value"
+  expect "a symlink is not followed to the file it points at" 0 check pointer.txt
+  rm -f "$scratch/inventory.yml" "$scratch/pointer.txt"
+else
+  echo "skip symlink cases: this system cannot create symlinks"
+fi
+
 # What Windows PowerShell 5.1 writes: Set-Content -Encoding UTF8 adds a UTF-8
 # BOM and CRLF endings, and `>` or Out-File write UTF-16LE with a BOM.
 printf '\xef\xbb\xbf%s\r\n%s\r\n' "$ip" "$account" >"$scratch/.forbidden-values"
