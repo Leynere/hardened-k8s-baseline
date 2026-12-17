@@ -101,6 +101,18 @@ expect "a list with NUL bytes and no BOM refuses every commit" 1 check clean.txt
 printf '# only a comment\n\n' >"$scratch/.forbidden-values"
 expect "a comment-only list matches nothing" 0 check leak.txt
 
+# An inline comment would turn the value into a pattern that matches nothing.
+printf '# values\n%s  # VPS IP\n' "$ip" >"$scratch/.forbidden-values"
+expect "an inline comment after a value refuses every commit" 1 check clean.txt
+says "the inline comment message names the line" "on line(s) 2,"
+hidden "the inline comment message does not show the value"
+printf '%s\n%s\t# VPS IP\r\n' "$account" "$ip" >"$scratch/.forbidden-values"
+expect "an inline comment after a tab refuses every commit" 1 check clean.txt
+printf '%s#VPS\n' "$ip" >"$scratch/.forbidden-values"
+expect "a # right after a value refuses every commit" 1 check clean.txt
+printf '%s other\n' "$ip" >"$scratch/.forbidden-values"
+expect "whitespace inside a line refuses every commit" 1 check clean.txt
+
 : >"$scratch/.gitignore"
 expect "a list that is not git-ignored refuses every commit" 1 check clean.txt
 printf '.forbidden-values\n' >"$scratch/.gitignore"

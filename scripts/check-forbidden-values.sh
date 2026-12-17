@@ -3,8 +3,10 @@
 #
 # `.forbidden-values`, at the repository root, lists the values this public
 # repository must never hold, such as the VPS IP, the OVH service name and the
-# account IDs: one value per line, `#` starts a comment line, saved as plain
-# UTF-8 text (a UTF-8 BOM and CRLF line endings are accepted). It is
+# account IDs: one value per line, a line starting with `#` is a comment, and
+# nothing may follow a value (a `#` or whitespace inside a line refuses every
+# commit, since an inline comment would make the value match nothing). Save it
+# as plain UTF-8 text (a UTF-8 BOM and CRLF line endings are accepted). It is
 # git-ignored and only the maintainer has it, so the hook does nothing when it
 # is absent, which is always the case in CI. In a linked worktree (`git
 # worktree add`), which never has the ignored file, the hook reads the list of
@@ -50,9 +52,19 @@ if [[ "$bom" == "fffe" || "$bom" == "feff" ]] ||
 fi
 
 # One value per line: a UTF-8 BOM on the first line, trailing whitespace (with
-# the \r of a CRLF ending) and leading whitespace trimmed, comment and blank
-# lines dropped.
-patterns="$(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$values")"
+# the \r of a CRLF ending) and leading whitespace trimmed.
+trimmed="$(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$values")"
+
+# A value followed by an inline comment, or by anything after whitespace,
+# would become a pattern that matches nothing: refuse it, naming only the line.
+bad="$(LC_ALL=C awk '!/^#/ && /[#[:space:]]/ { printf "%s%d", sep, NR; sep = ", " }' <<<"$trimmed")"
+if [[ -n "$bad" ]]; then
+  echo "forbidden-values: .forbidden-values has a # or whitespace after a value on line(s) $bad, so the value would match nothing: put one value alone on each line, and comments on their own lines starting with #" >&2
+  exit 1
+fi
+
+# Comment and blank lines dropped.
+patterns="$(LC_ALL=C sed -e '/^#/d' -e '/^$/d' <<<"$trimmed")"
 
 # An empty pattern would match every file.
 [[ -n "$patterns" ]] || exit 0
