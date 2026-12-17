@@ -40,6 +40,12 @@
       groupName: "tools",
     },
     {
+      description: "The ansible-core pin in ansible-lint's uvx_args joins the tools group, so it moves with pipx:ansible-core.",
+      matchManagers: ["custom.regex"],
+      matchFileNames: [".mise.toml"],
+      groupName: "tools",
+    },
+    {
       description: "mise itself, pinned in the workflow, joins the tools group; its tags start with v.",
       matchPackageNames: ["jdx/mise"],
       extractVersion: "^v(?<version>.+)$",
@@ -62,6 +68,14 @@
       matchStrings: [
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[\\w-]+:\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?",
       ],
+    },
+    {
+      customType: "regex",
+      description: "The ansible-core that ansible-lint runs on, pinned with `--with ansible-core==<version>` in .mise.toml.",
+      managerFilePatterns: ["/^\\.mise\\.toml$/"],
+      matchStrings: ["--with ansible-core==(?<currentValue>[^\\s\"']+)"],
+      depNameTemplate: "ansible-core",
+      datasourceTemplate: "pypi",
     },
   ],
 }

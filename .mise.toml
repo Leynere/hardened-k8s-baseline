@@ -15,7 +15,9 @@ uv = "0.13.14"
 "pipx:pre-commit" = "4.7.0"
 gitleaks = "8.30.1"
 "pipx:yamllint" = "1.38.0"
-"pipx:ansible-lint" = "26.11.1"
+# ansible-lint lints on the ansible-core in its own venv: pin it to the
+# pipx:ansible-core above. Renovate bumps both pins in the same tools PR.
+"pipx:ansible-lint" = { version = "26.11.1", uvx_args = "--with ansible-core==2.22.1" }
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
 "pipx:zizmor" = "1.33.1"
