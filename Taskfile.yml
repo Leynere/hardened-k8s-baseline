@@ -38,7 +38,9 @@ tasks:
   renovate-config:
     desc: Validate the Renovate configuration
     cmds:
-      - renovate-config-validator --strict renovate.json5
+      # --no-global: validate as the repo config the Renovate app reads, so
+      # an option reserved for global config fails here instead of in the app.
+      - renovate-config-validator --strict --no-global renovate.json5
 
   ci:
     desc: Run every pull request check
