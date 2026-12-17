@@ -1,0 +1,8 @@
+---
+# zizmor allows tag pins for actions/* by default. Require a full commit SHA
+# for every action, so a tag-pinned action fails the zizmor job.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

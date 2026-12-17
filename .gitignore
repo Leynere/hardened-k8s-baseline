@@ -36,3 +36,11 @@ kubeconfig*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local tool state
+.task/
+mise.local.toml
+.mise.local.toml
+
+# Values this public repository must never hold (see README)
+.forbidden-values

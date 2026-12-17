@@ -1,0 +1,70 @@
+# Git hooks, run locally on every commit and in CI by `task lint`.
+#
+# Every hook is `repo: local` / `language: system` and calls the binary that
+# `.mise.toml` pins, so mise stays the one version source for local runs, CI
+# and agent sessions. Format hooks only check: `task fmt` rewrites the files.
+#
+# In CI, `pre-commit run --all-files` stages nothing, so the gitleaks hook only
+# guards local commits; the `gitleaks` CI job scans the whole history. The
+# forbidden-values hook does nothing when `.forbidden-values` is absent, which
+# is always the case in CI.
+minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --config .gitleaks.toml --pre-commit --redact --staged --verbose
+        language: system
+        pass_filenames: false
+
+      - id: forbidden-values
+        name: forbidden values (.forbidden-values)
+        entry: bash scripts/check-forbidden-values.sh
+        language: system
+        # The default `types: [file]` skips symlinks, whose names and link
+        # texts are committed too.
+        types: []
+        types_or: [file, symlink]
+
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check -diff -recursive
+        language: system
+        files: \.(tf|tfvars)$
+        pass_filenames: false
+
+      - id: terragrunt-hcl-fmt
+        name: terragrunt hcl fmt
+        entry: terragrunt hcl fmt --check --diff
+        language: system
+        files: \.hcl$
+        exclude: \.terraform\.lock\.hcl$
+        pass_filenames: false
+
+      - id: ansible-lint
+        name: ansible-lint
+        entry: ansible-lint
+        language: system
+        files: ^ansible/
+        pass_filenames: false
+
+      - id: yamllint
+        name: yamllint
+        entry: yamllint --strict
+        language: system
+        types: [yaml]
+
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/.+\.ya?ml$
+
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]

@@ -1,0 +1,11 @@
+# gitleaks: the default rules, plus the values a public repository must never hold.
+title = "hardened-k8s-baseline"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "ovh-vps-service-name"
+description = "OVH VPS service name: it identifies the server, so it is never committed, not even in instance files"
+regex = '''(?i)\bvps-[a-z0-9]+\.vps\.ovh\.(?:net|ca|us)\b'''
+keywords = ["vps.ovh"]

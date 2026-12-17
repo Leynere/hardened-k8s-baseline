@@ -1,0 +1,100 @@
+---
+version: "3"
+
+tasks:
+  default:
+    desc: List the available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install the pinned tools and the git hooks
+    cmds:
+      - mise install
+      - task: ansible-lint-core
+      - pre-commit install --install-hooks
+
+  ansible-lint-core:
+    internal: true
+    # mise keys an install on the tool and its version, not its options, so a
+    # new ansible-core pin in uvx_args alone keeps the old venv. --force deletes
+    # the venv before rebuilding it, so it runs only when the pin changed.
+    # --nocolor: ansible-lint colours its output even into a pipe.
+    vars:
+      ANSIBLE_CORE:
+        sh: sed -n 's/.*--with ansible-core==\([0-9][^"]*\)".*/\1/p' .mise.toml
+    status:
+      - test -n "{{.ANSIBLE_CORE}}"
+      - 'ansible-lint --nocolor --version | grep -qwF "ansible-core:{{.ANSIBLE_CORE}}"'
+    cmds:
+      - mise install --force pipx:ansible-lint
+
+  lint:
+    desc: Run every pre-commit hook on all files, as CI does
+    cmds:
+      - pre-commit run --all-files --show-diff-on-failure
+
+  fmt:
+    desc: Rewrite Terraform and Terragrunt files in their canonical format
+    cmds:
+      - terraform fmt -recursive
+      - terragrunt hcl fmt
+
+  secrets:
+    desc: Scan the whole git history for secrets
+    cmds:
+      - gitleaks git --config .gitleaks.toml --redact --verbose .
+
+  test-hooks:
+    desc: Test the forbidden-values hook and the gitleaks rules on scratch fixtures
+    cmds:
+      - bash scripts/test-hooks.sh
+
+  zizmor:
+    desc: Audit the GitHub workflows
+    cmds:
+      - zizmor --offline .
+
+  renovate-config:
+    desc: Validate the Renovate configuration
+    cmds:
+      # --no-global: validate as the repo config the Renovate app reads, so
+      # an option reserved for global config fails here instead of in the app.
+      - renovate-config-validator --strict --no-global renovate.json5
+
+  ci:
+    desc: Run every pull request check
+    cmds:
+      - task: lint
+      - task: secrets
+      - task: test-hooks
+      - task: zizmor
+      - task: renovate-config
+
+  test:
+    desc: "Not implemented yet: see #9 and #11"
+    cmds: [{task: todo, vars: {NAME: test, ISSUE: "#9 and #11"}}]
+
+  plan:
+    desc: "Not implemented yet: see #3 and #7"
+    cmds: [{task: todo, vars: {NAME: plan, ISSUE: "#3 and #7"}}]
+
+  apply:
+    desc: "Not implemented yet: see #3 and #7"
+    cmds: [{task: todo, vars: {NAME: apply, ISSUE: "#3 and #7"}}]
+
+  merge:
+    desc: "Not implemented yet: see #4"
+    cmds: [{task: todo, vars: {NAME: merge, ISSUE: "#4"}}]
+
+  check-state:
+    desc: "Not implemented yet: see #2"
+    cmds: [{task: todo, vars: {NAME: check-state, ISSUE: "#2"}}]
+
+  todo:
+    internal: true
+    silent: true
+    cmds:
+      - 'echo "task {{.NAME}} is not implemented yet: see {{.ISSUE}}" >&2'
+      - exit 1
