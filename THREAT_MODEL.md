@@ -53,5 +53,5 @@ Every token and key is stored in the password manager with its scope written dow
   - the `forbidden-values` pre-commit hook refuses a commit whose file names or contents hold a value listed in the maintainer's git-ignored `.forbidden-values` file, without printing it. It runs locally only, because CI cannot know the values without holding them;
   - the `ovh-vps-service-name` gitleaks rule in `.gitleaks.toml` refuses an OVH service name, locally and in CI.
 
-  Their limits: a commit made with `--no-verify` skips the hook until `task merge` (#4) gates the merge, and an IP or an account ID has no pattern gitleaks can know, so review stays the last check.
+  Their limits: a commit made with `--no-verify` skips the hook until `task merge` (#4) gates the merge, an IP or an account ID has no pattern gitleaks can know, and neither guard reads commit messages, branch names, pull request text or issues. Review stays the last check.
 - **Agents run in a separate WSL user.** That user has no password manager session, no `gpg-agent` socket, no kubeconfig and no write token. Claude Code's deny rules bind only its own file tools, and its documentation says its Bash sandbox is not a security boundary, so neither can stop a prompt-injected agent running as the maintainer's user. Agents commit unsigned on their branches; only `task merge` (#4) signs and writes `main`.
