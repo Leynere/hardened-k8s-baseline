@@ -39,7 +39,9 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Relevant output. Redact IPs, account IDs, tokens and emails before pasting.
+      description: >-
+        Relevant output. This repository is public: redact IPs, OVH service
+        names, account IDs, tokens and emails before pasting.
       render: text
     validations:
       required: false

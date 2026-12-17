@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] Personal values (domain, account IDs, emails, IPs, sizes) live only in instance files: `terraform/`, `ansible/inventory/`, `manifests/overlays/`.
+- [ ] Personal values (domain, emails, sizes) live only in instance files: `terraform/`, `ansible/inventory/`, `manifests/overlays/`; the VPS IP, the OVH service name and account IDs appear nowhere, not even there.
 - [ ] No secret, key, state, plan or kubeconfig is committed.
 - [ ] Every action in `.github/workflows/` is pinned by a full commit SHA.
 - [ ] For an infrastructure change: the `task plan` summary is pasted under Checks (from #7).
