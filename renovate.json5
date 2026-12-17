@@ -1,0 +1,67 @@
+// Renovate: grouped update pull requests, once a week, each release at
+// least 7 days old, never automerged. Actions are pinned by SHA and images
+// by digest. Checked by `task renovate-config` locally and in CI.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    "helpers:pinGitHubActionDigestsToSemver",
+    "schedule:weekly",
+  ],
+  minimumReleaseAge: "7 days",
+  internalChecksFilter: "strict",
+  automerge: false,
+  packageRules: [
+    {
+      description: "Pin container images by digest and update them together.",
+      matchDatasources: ["docker"],
+      pinDigests: true,
+      groupName: "container images",
+    },
+    {
+      description: "Update GitHub Actions together, pinned by SHA.",
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+    },
+    {
+      description: "Update Terraform providers together.",
+      matchManagers: ["terraform"],
+      matchDepTypes: ["provider", "required_provider"],
+      groupName: "Terraform providers",
+    },
+    {
+      description: "Update Ansible collections together.",
+      matchManagers: ["ansible-galaxy"],
+      groupName: "Ansible collections",
+    },
+    {
+      description: "Update the tools pinned in .mise.toml together.",
+      matchManagers: ["mise"],
+      groupName: "tools",
+    },
+    {
+      description: "mise itself, pinned in the workflow, joins the tools group; its tags start with v.",
+      matchPackageNames: ["jdx/mise"],
+      extractVersion: "^v(?<version>.+)$",
+      groupName: "tools",
+    },
+    {
+      description: "k3s versions look like v1.2.3+k3s1. No group: a k3s bump is a cluster upgrade tested on its own.",
+      matchPackageNames: ["k3s-io/k3s"],
+      versioning: "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k3s(?<build>\\d+)$",
+    },
+  ],
+  customManagers: [
+    {
+      customType: "regex",
+      description: "A `# renovate: datasource=<datasource> depName=<depName>` comment, then a `key: value` line (the k3s version in the inventory, the mise version in the workflow).",
+      managerFilePatterns: [
+        "/^ansible/.+\\.ya?ml$/",
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+      ],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[\\w-]+:\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?",
+      ],
+    },
+  ],
+}
