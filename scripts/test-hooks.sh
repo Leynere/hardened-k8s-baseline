@@ -109,6 +109,20 @@ git -C "$scratch" add -f .forbidden-values
 expect "a tracked list refuses every commit" 1 check clean.txt
 git -C "$scratch" rm -q --cached .forbidden-values
 
+# A linked worktree shares the main checkout's hooks but never holds the
+# ignored list: the hook, run from the worktree's root as pre-commit does,
+# reads the main checkout's list.
+printf '%s\n' "$ip" >"$scratch/.forbidden-values"
+git -C "$scratch" add .gitignore clean.txt
+git -C "$scratch" -c user.name=test -c user.email=test@example.invalid commit -q -m init
+git -C "$scratch" worktree add -q "$tmp/linked"
+printf 'server: %s\n' "$ip" >"$tmp/linked/leak.txt"
+linked() {
+  (cd "$tmp/linked" && bash "$hook" "$@")
+}
+expect "a linked worktree is checked against the main checkout's list" 1 linked leak.txt
+expect "a linked worktree still passes a clean file" 0 linked clean.txt
+
 expect "this repository ignores .forbidden-values" 0 git -C "$repo" check-ignore -q .forbidden-values
 
 # --- gitleaks rules ------------------------------------------------------------

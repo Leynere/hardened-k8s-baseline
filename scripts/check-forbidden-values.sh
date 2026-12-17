@@ -6,7 +6,9 @@
 # account IDs: one value per line, `#` starts a comment line, saved as plain
 # UTF-8 text (a UTF-8 BOM and CRLF line endings are accepted). It is
 # git-ignored and only the maintainer has it, so the hook does nothing when it
-# is absent, which is always the case in CI.
+# is absent, which is always the case in CI. In a linked worktree (`git
+# worktree add`), which never has the ignored file, the hook reads the list of
+# the main checkout, so commits made there are checked too.
 #
 # The hook refuses a file whose name or content holds one of the values (fixed
 # string, case-insensitive), and never prints the value. It refuses every
@@ -18,6 +20,17 @@ set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 values="$root/.forbidden-values"
+
+# A linked worktree shares the main checkout's git directory, so its hooks run
+# here too, but its own root never holds the git-ignored list: fall back to
+# the main checkout's, next to the common `.git` directory.
+if [[ ! -e "$values" ]]; then
+  common="$(git rev-parse --path-format=absolute --git-common-dir)"
+  if [[ "${common##*/}" == .git && -e "${common%/*}/.forbidden-values" ]]; then
+    root="${common%/*}"
+    values="$root/.forbidden-values"
+  fi
+fi
 
 [[ -e "$values" ]] || exit 0
 
