@@ -1,6 +1,9 @@
 // Renovate: grouped update pull requests, once a week, each release at
-// least 7 days old, never automerged. Actions are pinned by SHA and images
-// by digest. Checked by `task renovate-config` locally and in CI.
+// least 7 days old, never automerged. Security fixes from GitHub
+// vulnerability alerts are the exception: Renovate's vulnerabilityAlerts
+// defaults open them at once, ungrouped, whatever the release's age.
+// Actions are pinned by SHA and images by digest. Checked by
+// `task renovate-config` locally and in CI.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: [
