@@ -12,6 +12,9 @@ tasks:
     desc: Install the pinned tools and the git hooks
     cmds:
       - mise install
+      # mise keys an install on the tool and its version, not its options, so
+      # a new ansible-core pin in uvx_args alone would keep the old venv.
+      - mise install --force pipx:ansible-lint
       - pre-commit install --install-hooks
 
   lint:
