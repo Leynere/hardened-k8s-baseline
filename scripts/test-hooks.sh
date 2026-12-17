@@ -48,6 +48,15 @@ hidden() {
   fi
 }
 
+# says <name> <text>: the last captured output holds the text.
+says() {
+  if grep -qF -- "$2" "$tmp/out"; then
+    echo "ok   $1"
+  else
+    fail "$1"
+  fi
+}
+
 # check <file...>: runs the hook as pre-commit does, from inside the repository.
 check() {
   (cd "$scratch" && bash "$hook" "$@")
@@ -72,6 +81,22 @@ hidden "the content message does not show the value"
 expect "a value in a file name is refused" 1 check "notes-$ip.txt"
 hidden "the file name message does not show the value"
 expect "matching ignores case" 1 check case.txt
+
+# What Windows PowerShell 5.1 writes: Set-Content -Encoding UTF8 adds a UTF-8
+# BOM and CRLF endings, and `>` or Out-File write UTF-16LE with a BOM.
+printf '\xef\xbb\xbf%s\r\n%s\r\n' "$ip" "$account" >"$scratch/.forbidden-values"
+expect "a UTF-8 BOM and CRLF list still matches its first value" 1 check leak.txt
+expect "a UTF-8 BOM and CRLF list still passes a clean file" 0 check clean.txt
+
+utf16le() {
+  local s="$1" i
+  for ((i = 0; i < ${#s}; i++)); do printf '%s\0' "${s:i:1}"; done
+}
+{ printf '\xff\xfe'; utf16le "$ip"; printf '\r\0\n\0'; } >"$scratch/.forbidden-values"
+expect "a UTF-16LE list refuses every commit" 1 check clean.txt
+says "the UTF-16 message asks for UTF-8" "save it as UTF-8"
+{ utf16le "$ip"; printf '\n\0'; } >"$scratch/.forbidden-values"
+expect "a list with NUL bytes and no BOM refuses every commit" 1 check clean.txt
 
 printf '# only a comment\n\n' >"$scratch/.forbidden-values"
 expect "a comment-only list matches nothing" 0 check leak.txt
