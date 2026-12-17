@@ -1,0 +1,38 @@
+# Terraform and Terragrunt
+.terraform/
+.terraform.lock.hcl.bak
+.terragrunt-cache/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Keys and credentials: never in Git
+*.age
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.env
+.env.*
+
+# Kubeconfigs
+kubeconfig*
+*.kubeconfig
+
+# Ansible
+*.retry
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
