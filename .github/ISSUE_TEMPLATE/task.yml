@@ -1,0 +1,40 @@
+name: Task
+description: A unit of work with a goal, its tasks and a verifiable done criterion.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What this work achieves, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks
+      description: The steps, as a checklist.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: A command, a test or an observable result.
+    validations:
+      required: true
+  - type: input
+    id: depends-on
+    attributes:
+      label: Depends on
+      description: "The issues that must be done first, such as `#2, #3`."
+    validations:
+      required: false
+  - type: input
+    id: effort
+    attributes:
+      label: Effort
+      description: An estimate in days, such as `0.5 d`, only used to order the work.
+    validations:
+      required: false
