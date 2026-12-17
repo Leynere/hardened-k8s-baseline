@@ -46,6 +46,11 @@ tasks:
     cmds:
       - gitleaks git --config .gitleaks.toml --redact --verbose .
 
+  test-hooks:
+    desc: Test the forbidden-values hook and the gitleaks rules on scratch fixtures
+    cmds:
+      - bash scripts/test-hooks.sh
+
   zizmor:
     desc: Audit the GitHub workflows
     cmds:
@@ -63,6 +68,7 @@ tasks:
     cmds:
       - task: lint
       - task: secrets
+      - task: test-hooks
       - task: zizmor
       - task: renovate-config
 

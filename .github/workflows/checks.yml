@@ -37,6 +37,7 @@ jobs:
             task uv pipx:pre-commit gitleaks terraform terragrunt
             pipx:ansible-core pipx:ansible-lint pipx:yamllint actionlint shellcheck
       - run: task lint
+      - run: task test-hooks
 
   gitleaks:
     name: gitleaks

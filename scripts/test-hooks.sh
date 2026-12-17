@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Tests the forbidden-values hook and the gitleaks rules on scratch fixtures,
+# so the guards of the public repository are checked on every pull request.
+#
+# Everything happens in a temporary directory, with git isolated from the
+# user's and the system's configuration: a user-level ignore file could
+# otherwise hide a missing `.gitignore` entry. The values are fake (TEST-NET-3
+# and a made-up account ID), and the OVH service name is generated at runtime,
+# so this file never holds one.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+hook="$repo/scripts/check-forbidden-values.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+: >"$tmp/gitconfig"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig" XDG_CONFIG_HOME="$tmp/xdg"
+
+ip="203.0.113.7"
+account="Example-Account-ID"
+failures=0
+
+fail() {
+  echo "FAIL $1"
+  sed 's/^/  | /' "$tmp/out"
+  failures=$((failures + 1))
+}
+
+# expect <name> <wanted exit> <command...>
+expect() {
+  local name="$1" want="$2" got=0
+  shift 2
+  "$@" >"$tmp/out" 2>&1 || got=$?
+  if [[ "$got" == "$want" ]]; then
+    echo "ok   $name"
+  else
+    fail "$name (exit $got, wanted $want)"
+  fi
+}
+
+# hidden <name>: the last captured output does not show the IP.
+hidden() {
+  if grep -qF -- "$ip" "$tmp/out"; then
+    fail "$1"
+  else
+    echo "ok   $1"
+  fi
+}
+
+# check <file...>: runs the hook as pre-commit does, from inside the repository.
+check() {
+  (cd "$scratch" && bash "$hook" "$@")
+}
+
+# --- forbidden-values hook ---------------------------------------------------
+
+scratch="$tmp/repo"
+git init -q -b main "$scratch"
+printf '.forbidden-values\n' >"$scratch/.gitignore"
+printf 'nothing to see here\n' >"$scratch/clean.txt"
+printf 'server: %s\n' "$ip" >"$scratch/leak.txt"
+printf 'nothing to see here\n' >"$scratch/notes-$ip.txt"
+printf 'owner: example-account-id\n' >"$scratch/case.txt"
+
+expect "no .forbidden-values: everything passes" 0 check clean.txt leak.txt
+
+printf '# values this repository must never hold\n\n  %s  \r\n%s\n' "$ip" "$account" >"$scratch/.forbidden-values"
+expect "a clean file passes" 0 check clean.txt
+expect "a value in a file's content is refused" 1 check leak.txt
+hidden "the content message does not show the value"
+expect "a value in a file name is refused" 1 check "notes-$ip.txt"
+hidden "the file name message does not show the value"
+expect "matching ignores case" 1 check case.txt
+
+printf '# only a comment\n\n' >"$scratch/.forbidden-values"
+expect "a comment-only list matches nothing" 0 check leak.txt
+
+: >"$scratch/.gitignore"
+expect "a list that is not git-ignored refuses every commit" 1 check clean.txt
+printf '.forbidden-values\n' >"$scratch/.gitignore"
+
+git -C "$scratch" add -f .forbidden-values
+expect "a tracked list refuses every commit" 1 check clean.txt
+git -C "$scratch" rm -q --cached .forbidden-values
+
+expect "this repository ignores .forbidden-values" 0 git -C "$repo" check-ignore -q .forbidden-values
+
+# --- gitleaks rules ------------------------------------------------------------
+
+mkdir -p "$tmp/service" "$tmp/placeholder"
+printf 'service: vps-%s.vps.ovh.net\n' 0a1b2c3d >"$tmp/service/notes.txt"
+printf 'service: vps-….vps.ovh.net\n' >"$tmp/placeholder/notes.txt"
+
+expect "gitleaks refuses an OVH service name" 1 \
+  gitleaks dir --config "$repo/.gitleaks.toml" --no-banner --redact \
+  --report-format json --report-path "$tmp/report.json" "$tmp/service"
+if grep -qF '"ovh-vps-service-name"' "$tmp/report.json"; then
+  echo "ok   the finding comes from rule ovh-vps-service-name"
+else
+  cp "$tmp/report.json" "$tmp/out"
+  fail "the finding comes from rule ovh-vps-service-name"
+fi
+
+expect "gitleaks passes the docs placeholder" 0 \
+  gitleaks dir --config "$repo/.gitleaks.toml" --no-banner --redact "$tmp/placeholder"
+
+if ((failures > 0)); then
+  echo "$failures hook test(s) failed" >&2
+  exit 1
+fi
+echo "all hook tests passed"
