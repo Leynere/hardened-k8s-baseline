@@ -1,0 +1,17 @@
+extends: default
+
+ignore: |
+  .terraform/
+  .terragrunt-cache/
+  ansible/collections/
+
+rules:
+  document-start: disable
+  line-length:
+    max: 160
+  # GitHub workflows use `on:` as a key.
+  truthy:
+    check-keys: false
+  # Renovate writes `uses: owner/action@<sha> # vX.Y.Z` with one space.
+  comments:
+    min-spaces-from-content: 1
