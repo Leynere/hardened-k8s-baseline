@@ -44,7 +44,7 @@ tasks:
   secrets:
     desc: Scan the whole git history for secrets
     cmds:
-      - gitleaks git --redact --verbose .
+      - gitleaks git --config .gitleaks.toml --redact --verbose .
 
   zizmor:
     desc: Audit the GitHub workflows

@@ -5,7 +5,9 @@
 # and agent sessions. Format hooks only check: `task fmt` rewrites the files.
 #
 # In CI, `pre-commit run --all-files` stages nothing, so the gitleaks hook only
-# guards local commits; the `gitleaks` CI job scans the whole history.
+# guards local commits; the `gitleaks` CI job scans the whole history. The
+# forbidden-values hook does nothing when `.forbidden-values` is absent, which
+# is always the case in CI.
 minimum_pre_commit_version: "4.0.0"
 default_install_hook_types: [pre-commit]
 
@@ -14,9 +16,14 @@ repos:
     hooks:
       - id: gitleaks
         name: gitleaks (staged changes)
-        entry: gitleaks git --pre-commit --redact --staged --verbose
+        entry: gitleaks git --config .gitleaks.toml --pre-commit --redact --staged --verbose
         language: system
         pass_filenames: false
+
+      - id: forbidden-values
+        name: forbidden values (.forbidden-values)
+        entry: bash scripts/check-forbidden-values.sh
+        language: system
 
       - id: terraform-fmt
         name: terraform fmt

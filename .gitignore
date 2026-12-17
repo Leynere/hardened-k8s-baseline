@@ -41,3 +41,6 @@ Thumbs.db
 .task/
 mise.local.toml
 .mise.local.toml
+
+# Values this public repository must never hold (see README)
+.forbidden-values
