@@ -63,4 +63,4 @@ hardened-k8s-baseline/
 
 Renovate opens grouped pull requests once a week (GitHub Actions, container images, Terraform providers, Ansible collections, tools), only for releases at least 7 days old, and never automerges them. The k3s version gets its own pull request, since a bump is a cluster upgrade. The configuration is in [`renovate.json5`](renovate.json5).
 
-After merging a tools pull request, run `task setup` again. It also reinstalls ansible-lint, because mise does not reinstall a tool when only its options change, such as the ansible-core pin in `.mise.toml`.
+After merging a tools pull request, run `task setup` again. When the ansible-core pin in `.mise.toml` changed, it also reinstalls ansible-lint, because mise does not reinstall a tool when only its options change.

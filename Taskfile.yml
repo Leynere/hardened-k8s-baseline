@@ -12,10 +12,23 @@ tasks:
     desc: Install the pinned tools and the git hooks
     cmds:
       - mise install
-      # mise keys an install on the tool and its version, not its options, so
-      # a new ansible-core pin in uvx_args alone would keep the old venv.
-      - mise install --force pipx:ansible-lint
+      - task: ansible-lint-core
       - pre-commit install --install-hooks
+
+  ansible-lint-core:
+    internal: true
+    # mise keys an install on the tool and its version, not its options, so a
+    # new ansible-core pin in uvx_args alone keeps the old venv. --force deletes
+    # the venv before rebuilding it, so it runs only when the pin changed.
+    # --nocolor: ansible-lint colours its output even into a pipe.
+    vars:
+      ANSIBLE_CORE:
+        sh: sed -n 's/.*--with ansible-core==\([0-9][^"]*\)".*/\1/p' .mise.toml
+    status:
+      - test -n "{{.ANSIBLE_CORE}}"
+      - 'ansible-lint --nocolor --version | grep -qwF "ansible-core:{{.ANSIBLE_CORE}}"'
+    cmds:
+      - mise install --force pipx:ansible-lint
 
   lint:
     desc: Run every pre-commit hook on all files, as CI does
