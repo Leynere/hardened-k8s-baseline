@@ -89,8 +89,8 @@ tasks:
     cmds: [{task: todo, vars: {NAME: merge, ISSUE: "#4"}}]
 
   check-state:
-    desc: "Not implemented yet: see #2"
-    cmds: [{task: todo, vars: {NAME: check-state, ISSUE: "#2"}}]
+    desc: "Not implemented yet: see #3"
+    cmds: [{task: todo, vars: {NAME: check-state, ISSUE: "#3"}}]
 
   todo:
     internal: true

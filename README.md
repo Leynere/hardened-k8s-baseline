@@ -16,17 +16,16 @@ See [`THREAT_MODEL.md`](THREAT_MODEL.md) for the tokens and keys behind these ru
 
 ## Layout
 
-The target layout, from [`docs/plan.md`](docs/plan.md#target-layout). Each directory arrives with the issue that implements it.
+The target layout, from [`docs/plan.md`](docs/plan.md#target-layout), changed by [ADR 0001](docs/adr/0001-bootstrap.md): the server is rebuilt by a script (`task rebuild`, #4), not by a Terraform stack. Each directory arrives with the issue that implements it.
 
 ```
 hardened-k8s-baseline/
 ├── terraform/                # instance: my OVH and Cloudflare deployment
 │   ├── root.hcl              # Terragrunt: R2 backend, provider versions
 │   ├── vps-order/            # orders the VPS (from my machine only, state in the local-only bucket)
-│   ├── tunnel/               # named tunnel (from my machine only, state in the local-only bucket)
-│   ├── vps-rebuild/          # rebuild through the API with the bootstrap secrets (from my machine only, local-only bucket)
-│   ├── vps-config/           # OVH network firewall (CI from P3)
-│   ├── cloudflare/           # DNS, tunnel routes, WAF, Access (CI from P3)
+│   ├── tunnel/               # named tunnel and its routes (from my machine only, state in the local-only bucket)
+│   ├── vps-config/           # OVH network firewall (CI from S7, #7)
+│   ├── cloudflare/           # DNS, WAF, Access (CI from S7, #7)
 │   └── recovery-test/        # Public Cloud instance for the monthly recovery test
 ├── ansible/
 │   ├── roles/                # base: os hardening, cloudflared, k3s, gvisor, ansible_pull

@@ -10,7 +10,7 @@ Each of these accounts can take over or destroy the platform on its own:
 
 | Account | What it controls |
 |---|---|
-| OVH | The VPS: rescue mode reads the whole disk, and the KVM console |
+| OVH | The VPS: rescue mode reads the whole disk, the KVM console, and the automated backup copies the disk |
 | Cloudflare | DNS, the tunnel, Access and the R2 buckets holding the Terraform state |
 | GitHub | The repository, its workflows and the approval-gated environments that hold CI tokens (from S7, #7) |
 | The log backend | The server and cluster logs |
@@ -26,20 +26,22 @@ Controls on every account:
 
 ## Tokens and keys
 
-Every token and key is stored in the password manager with its scope written down, and fetched only when needed, never kept in a plain file. GitHub never holds one as a repository secret. Those CI needs go into environments that need the maintainer's approval, from S7 (#7) and P1 (#13).
+Every token and key is stored in the password manager with its scope written down, and fetched only when needed, never kept in a plain file. Two exceptions are in files on the server, which needs them to run: the `age` cluster key, which is in the password manager too, and the tunnel's token, which is not. GitHub never holds one as a repository secret. Those CI needs go into environments that need the maintainer's approval, from S7 (#7) and P1 (#13).
 
 | Name | Scope | Where it lives | Used from |
 |---|---|---|---|
 | OVH `vps-order` | Broad rights: orders the VPS | Password manager | Maintainer's machine only |
-| OVH `vps-rebuild` | The rebuild route of this VPS only; it can reinstall the server with any code | Password manager | Maintainer's machine only (`task rebuild`), never CI |
+| OVH rebuild | A service account whose policy covers this VPS only: `rebuild`, and reading its state, its tasks and its images. It can reinstall the server with any code. Its credentials do not expire | Password manager | Maintainer's machine only (`task rebuild`), never CI |
 | OVH `vps-config` plan | `GET` on the firewall of the VPS's IP | Password manager; the `infra-plan` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `plan` workflow from S7 (#7) |
 | OVH `vps-config` apply | Write on that firewall only | Password manager; the `infra-apply` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `apply` workflow from S7 (#7) |
-| Cloudflare plan | Read-only, scoped to the zone | Password manager; the `infra-plan` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `plan` workflow from S7 (#7) |
-| Cloudflare apply | Write access, scoped to the zone | Password manager; the `infra-apply` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `apply` workflow from S7 (#7) |
+| Cloudflare tunnel | `Cloudflare Tunnel Write`, and `DNS Read` on the zone: the tunnel, its routes, its token and its connections. It can connect any machine in the server's place | Password manager | Maintainer's machine only (the `tunnel` stack, `task rebuild`), never CI |
+| Cloudflare plan | Read-only, scoped to the zone, with no right on the tunnel | Password manager; the `infra-plan` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `plan` workflow from S7 (#7) |
+| Cloudflare apply | Write access, scoped to the zone, with no right on the tunnel | Password manager; the `infra-apply` environment (maintainer's approval) from S7 (#7) | Maintainer's machine; the `apply` workflow from S7 (#7) |
 | R2 `state` read-only | Reads the `state` bucket (`vps-config`, `cloudflare` stacks) | Password manager; the `infra-plan` environment (maintainer's approval) from S7 (#7) | `task plan`; the `plan` workflow from S7 (#7) |
 | R2 `state` read-write | Reads and writes the `state` bucket | Password manager; the `infra-apply` environment (maintainer's approval) from S7 (#7) | `task apply`; the `apply` workflow from S7 (#7) |
-| R2 `state-local` | The `state-local` bucket (`vps-order`, `tunnel`, `vps-rebuild` stacks) | Password manager only: it never leaves it | Maintainer's machine only |
-| age cluster key | Decrypts the cluster's secrets in Git (C1, #8) | Password manager; delivered to the server at bootstrap through an `ephemeral` variable (S2, #2) | The server |
+| R2 `state-local` | The `state-local` bucket (`vps-order`, `tunnel` stacks) | Password manager only: it never leaves it | Maintainer's machine only |
+| Tunnel token | Connects a machine as the server's end of the tunnel | The server, in the file that `cloudflared` reads. The script given to OVH holds an earlier one, replaced as soon as the server is identified ([ADR 0001](docs/adr/0001-bootstrap.md)) | The server |
+| age cluster key | Decrypts the cluster's secrets in Git (C1, #8) | Password manager; the server, in a file that only root reads, sent over SSH by `task rebuild` (#4) once the server is identified, never in the script given to OVH ([ADR 0001](docs/adr/0001-bootstrap.md)) | The server |
 | age personal key | Edits the secrets in Git | Password manager, fetched only while editing through `SOPS_AGE_KEY_CMD` (SOPS 3.10 or later), never in a file | Maintainer's machine |
 | age recovery-test key | Decrypts the test-only secrets of the `recovery-test` overlay, never production's | Password manager; the `recovery-test` environment, limited to `main`, from P1 (#13) | `task recovery-test`; the scheduled recovery test (P1, #13) |
 | age plan-encryption key | Encrypts the saved Terraform plan the `apply` workflow keeps as an artifact (S7, #7) | Password manager; its CI placement is settled in S7 (#7) | The `apply` workflow from S7 (#7) |
@@ -47,7 +49,10 @@ Every token and key is stored in the password manager with its scope written dow
 
 ## Consequences
 
-- **The firewall token CI holds from S7 (#7).** The `vps-config` apply token that the `apply` workflow gets from S7 (#7) can change the OVH firewall. It cannot reinstall the server or read its disk: the rebuild token never leaves the maintainer's machine.
+- **The firewall token CI holds from S7 (#7).** The `vps-config` apply token that the `apply` workflow gets from S7 (#7) can change the OVH firewall. It cannot reinstall the server or read its disk: the credentials for that never leave the maintainer's machine.
+- **CI has no right on the tunnel.** The right to manage a tunnel also reads its token, and that token connects a machine in the server's place. So the tunnel and its routes are applied from the maintainer's machine only. From S7 (#7), CI changes the DNS and the Access rules, after the maintainer's approval: a harmful change there could open the SSH page to anyone. What holds then is SSH itself: a key only, no password, and a host key that the maintainer's machine knows.
+- **What CI's Terraform states hold, accepted.** The states of `vps-config` and `cloudflare` hold the server's address, OVH's service name and the Access email. They are not secrets, but they never go public: the bucket is private, and what CI prints of a plan has to leave them out (S7, #7). No secret belongs there: `task check-state` (#3) looks for one after each `apply` and in the `plan` workflow, which covers mistakes only.
+- **The automated backup, accepted.** The VPS cannot be ordered without it ([OVH's catalogue](https://eu.api.ovh.com/1.0/order/catalog/public/vps?ovhSubsidiary=FR), read on 2026-12-30). It copies the server's disk, the `age` cluster key and the tunnel's token included. It shows OVH nothing that it cannot already read. But [OVH's guide](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-automated-backups-on-a-vps) does not say what becomes of a backup when the server is reinstalled, so this file assumes that it stays. A rebuild that finishes replaces the token ([ADR 0001](docs/adr/0001-bootstrap.md) says what to do when one does not). It does not replace the `age` key: if that key may have leaked, it takes a new key and a change of every secret that the old one opened, since the public history keeps them.
 - **No repository secret, ever.** Any branch can rewrite a workflow file, and Renovate can edit workflows, so a repository secret is readable by anything that can push a branch. A condition in the workflow cannot prevent that. The repository never has an Actions secret: the tokens CI needs go only into environments that need the maintainer's approval, created with the workflows that use them (`infra-plan` and `infra-apply` from S7, #7; `recovery-test` from P1, #13). A branch can rewrite the workflow file, but it cannot release an environment's secrets without that approval. Until those workflows exist, `plan` and `apply` run from the maintainer's machine.
 - **The repository is public from S1.** Everything pushed is public at once: commits, workflow logs, pull request comments and issues. The VPS IP, the OVH service name and the account IDs are never committed, not even in instance files. Two guards enforce this:
   - the `forbidden-values` pre-commit hook refuses a commit whose file names or contents hold a value listed in the maintainer's git-ignored `.forbidden-values` file, without printing it. It runs locally only, because CI cannot know the values without holding them;
