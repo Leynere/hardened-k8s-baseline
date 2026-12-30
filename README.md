@@ -6,7 +6,7 @@ A hardened Kubernetes baseline on a single-node k3s cluster, managed end to end 
 
 ## Rules
 
-1. **Personal values only in instance files, and some never at all.** The domain, emails and sizes live only in `terraform/`, `ansible/inventory/` and `manifests/overlays/`. They never appear in `ansible/roles/`, `manifests/base/` or `policies/`, so the reusable base can serve another deployment. The Access email comes from a variable, never in clear in the repository. The VPS IP, the OVH service name (`vps-….vps.ovh.net`) and the OVH and Cloudflare account IDs are never committed, not even in instance files: they come from the Terraform state or the password manager.
+1. **Personal values only in instance files, and some never at all.** The domain, emails and sizes live only in `terraform/`, `ansible/inventory/` and `manifests/overlays/`. They never appear in `ansible/roles/`, `manifests/base/` or `policies/`, so the reusable base can serve another deployment. The Access email comes from a variable, never in clear in the repository. The VPS IP, the OVH service name (`vps-….vps.ovh.net`) and the OVH and Cloudflare account IDs are never committed, not even in instance files: they come from the password manager.
 2. **No secret, key, state, plan or kubeconfig in Git.** [`.gitignore`](.gitignore) keeps them out of the working tree, and gitleaks checks every commit locally (pre-commit hook) and the whole history in CI. It runs with [`.gitleaks.toml`](.gitleaks.toml), which keeps gitleaks' default rules and adds one for OVH service names.
 3. **No repository secret, ever.** Any branch can rewrite a workflow file, and Renovate can edit workflows, so a repository secret is readable by anything that can push a branch. Tokens go only into environments that need the maintainer's approval, created with the workflows that use them (S7, #7; P1, #13). Until those workflows exist, `plan` and `apply` run from the maintainer's machine.
 4. **Only `task merge` (#4) signs and writes `main`.** Agents commit unsigned on their branches.
@@ -16,13 +16,12 @@ See [`THREAT_MODEL.md`](THREAT_MODEL.md) for the tokens and keys behind these ru
 
 ## Layout
 
-The target layout, from [`docs/plan.md`](docs/plan.md#target-layout), changed by [ADR 0001](docs/adr/0001-bootstrap.md): the server is rebuilt by a script (`task rebuild`, #4), not by a Terraform stack. Each directory arrives with the issue that implements it.
+The target layout, from [`docs/plan.md`](docs/plan.md#target-layout), changed by [ADR 0001](docs/adr/0001-bootstrap.md): the server is rebuilt by a script (`task rebuild`, #4), not by a Terraform stack, and by [ADR 0002](docs/adr/0002-order-by-hand.md): it is ordered by hand. Each directory arrives with the issue that implements it.
 
 ```
 hardened-k8s-baseline/
 ├── terraform/                # instance: my OVH and Cloudflare deployment
 │   ├── root.hcl              # Terragrunt: R2 backend, provider versions
-│   ├── vps-order/            # orders the VPS (from my machine only, state in the local-only bucket)
 │   ├── tunnel/               # named tunnel and its routes (from my machine only, state in the local-only bucket)
 │   ├── vps-config/           # OVH network firewall (CI from S7, #7)
 │   ├── cloudflare/           # DNS, WAF, Access (CI from S7, #7)

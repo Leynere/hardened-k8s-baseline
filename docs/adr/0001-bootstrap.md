@@ -2,6 +2,7 @@
 
 - **Status**: accepted on 2026-12-30
 - **Decides**: #2
+- **Changed by**: [ADR 0002](0002-order-by-hand.md): there is no `vps-order` stack
 - **Tested**: what Terraform 1.17.3 writes to its state, plan and logs. Nothing on a server yet: [To check on the first rebuild](#to-check-on-the-first-rebuild)
 
 ## Context
