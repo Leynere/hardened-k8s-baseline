@@ -33,6 +33,10 @@ jobs:
         with:
           # renovate: datasource=github-releases depName=jdx/mise
           version: 2026.12.6
+          # ansible-core and ansible-lint need a newer Python than the runner's. uv
+          # downloads it outside the folder that the cache saves, so on a cache hit
+          # they do not start.
+          cache: false
           install_args: >-
             task uv pipx:pre-commit gitleaks terraform terragrunt
             pipx:ansible-core pipx:ansible-lint pipx:yamllint actionlint shellcheck
@@ -40,6 +44,8 @@ jobs:
       - run: task test-hooks
       # No account and no secret: a bucket on the runner itself, and invented values.
       - run: task test-check-state
+      # No network: invented collections, read from files.
+      - run: task test-collections
 
   gitleaks:
     name: gitleaks
@@ -73,6 +79,22 @@ jobs:
       # No account and no secret: a mocked provider, and invented values. The
       # scripts use the python3 of the runner.
       - run: task test-terraform
+
+  ansible:
+    name: ansible
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          # renovate: datasource=github-releases depName=jdx/mise
+          version: 2026.12.6
+          install_args: task
+      # No account and no secret: a container on the runner, with Debian's own Ansible.
+      - run: task test-ansible
 
   zizmor:
     name: zizmor

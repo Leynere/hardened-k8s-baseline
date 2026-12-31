@@ -1,6 +1,6 @@
 # ADR 0003: Debian 13, and Ansible collections pinned by their hash
 
-- **Status**: proposed in the pull request of #47
+- **Status**: accepted on 2026-12-31
 - **Decides**: a part of #4
 - **Changes**: the frozen plan, where the collections are copied into `ansible/collections/`
 - **Tested**: the playbook in a Debian 13 container, with Debian's `ansible-core` 2.19.11. Nothing on a server yet
