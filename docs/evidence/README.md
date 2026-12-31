@@ -13,6 +13,7 @@ What was tried for real, and what was seen, so that someone else can check a cla
 The pages:
 
 - [2026-12-30: the agent sandbox's proxy refuses a push, a tag, a workflow re-run and a merge on this repository](2026-12-30-bot-refusals.md)
+- [2026-12-31: the tunnel and Access are applied for real, both names ask for a login, and the state is locked](2026-12-31-tunnel-and-access.md)
 
 ## Rules
 
