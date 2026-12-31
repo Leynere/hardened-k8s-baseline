@@ -38,6 +38,8 @@ jobs:
             pipx:ansible-core pipx:ansible-lint pipx:yamllint actionlint shellcheck
       - run: task lint
       - run: task test-hooks
+      # No account and no secret: a bucket on the runner itself, and invented values.
+      - run: task test-check-state
 
   gitleaks:
     name: gitleaks
