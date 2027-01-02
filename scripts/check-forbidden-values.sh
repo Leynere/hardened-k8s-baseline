@@ -17,8 +17,8 @@
 # case-insensitive), and never prints the value. It refuses every
 # commit when the list is tracked or not ignored, or when it is not UTF-8 (a
 # UTF-16 list, which Windows PowerShell 5.1 writes with `>` or `Out-File`,
-# would otherwise match nothing). A commit made with --no-verify skips it,
-# until `task merge` (#4) gates the merge.
+# would otherwise match nothing). A commit made with --no-verify skips it:
+# `task merge` runs it again before it signs, on the message too.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
