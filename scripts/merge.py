@@ -357,16 +357,26 @@ def no_secret(tip: str, commit: str) -> None:
     """gitleaks, with the rules of `main`, on what this commit adds to it."""
     # --text: git shows nothing of a file that it takes for a binary one, and a
     # single NUL byte is enough for that.
-    shown = ("--text", "--no-renames", "--no-ext-diff", "--no-textconv")
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GITLEAKS_")}
-    try:
-        done = subprocess.run(
-            ["gitleaks", "git", "--config", ".gitleaks.toml", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow",
-             "--exit-code", str(FOUND), "--log-opts", " ".join((*shown, "-1", commit)), "."],
-            cwd=ROOT, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-        )
-    except OSError:
-        raise Stop("gitleaks did not run") from None
+    shown = ("--text", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+    # gitleaks reads what its own `git log` prints, and a setting such as color.ui
+    # can hide a secret from it. So it reads the commit from an empty repository,
+    # which only borrows the objects of this one: no setting of the maintainer, of
+    # the machine or of this clone applies there.
+    env = {name: value for name, value in os.environ.items() if not name.startswith(("GITLEAKS_", "GIT_"))}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1", "GIT_NO_REPLACE_OBJECTS": "1", "LC_ALL": "C"}
+    objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+    with tempfile.TemporaryDirectory() as empty:
+        if subprocess.run(["git", "init", "--quiet", "--bare", "--template=", empty], env=env, capture_output=True).returncode:
+            raise Stop("git cannot make the empty repository that gitleaks reads")
+        Path(empty, "objects", "info", "alternates").write_bytes(os.fsencode(f"{objects}\n"))
+        try:
+            done = subprocess.run(
+                ["gitleaks", "git", "--config", ".gitleaks.toml", "--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow",
+                 "--exit-code", str(FOUND), "--log-opts", " ".join((*shown, "-1", commit)), empty],
+                cwd=ROOT, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+            )
+        except OSError:
+            raise Stop("gitleaks did not run") from None
     if done.returncode == FOUND:
         raise Stop(f"gitleaks finds a secret. To see where: gitleaks git --config .gitleaks.toml --redact --verbose "
                    f"--ignore-gitleaks-allow --log-opts '{' '.join((*shown, '-1', commit))}' .\n")

@@ -423,8 +423,8 @@ def holding(files: dict[str, str], message: str = "feat(#7): a file") -> Act:
     return lambda world: world.commit(files, message)
 
 
-def setting(name: str, value: str) -> Act:
-    return lambda world: world.git("config", "--global", name, value)
+def setting(name: str, value: str, where: str = "global") -> Act:
+    return lambda world: world.git("config", f"--{where}", name, value)
 
 
 def several(world: World) -> None:
@@ -643,9 +643,12 @@ CASES = [
     partial(stops, "a secret with gitleaks:allow", SECRET, never=SECRETS, branch=holding({"a": f"{TOKEN} # gitleaks:allow\n"})),
     partial(stops, "a secret in a merge commit", SECRET, never=SECRETS, branch=in_a_merge),
     partial(stops, "a secret that the branch hides from the tools", SECRET, never=SECRETS, branch=holding(HOSTILE | {"a": f"\0{TOKEN}\n"})),
+    *(partial(stops, f"a secret, with {name}={value} in the {where} settings", SECRET, never=SECRETS, branch=holding({"a": f"{TOKEN}\n"}),
+              prepare=setting(name, value, where))
+      for where in ("global", "local") for name, value in (("color.ui", "always"), ("color.diff", "always"), ("diff.external", "true"))),
     partial(stops, "gitleaks fails", "gitleaks failed", prepare=gitleaks_is("exit 1")),
     partial(stops, "gitleaks reads no commit", "gitleaks failed", prepare=gitleaks_is("echo '0 commits scanned.' >&2")),
-    partial(stops, "gitleaks is not installed", "gitleaks did not run", prepare=without_gitleaks, 
+    partial(stops, "gitleaks is not installed", "gitleaks did not run", prepare=without_gitleaks,
             command='PATH="$HOME/commands" task merge PR=7 HEAD={reviewed}'),
     partial(stops, "a forbidden value in a file", "a value of .forbidden-values is in 'docs/a'", never=VALUES, prepare=forbids,
             branch=holding({"docs/a": f"x {FORBIDDEN.upper()}\n"})),
