@@ -107,17 +107,30 @@ It needs:
 
 ### The first merge
 
-A commit merged on GitHub's website is signed by GitHub's key, so `task merge` refuses to build on it. While the tip of `main` is one of those, sign one commit on top of it by hand. These commands check nothing of the list above: first look at the pull request's checks and at its whole diff. In the checkout of `main`, clean and up to date:
+A commit merged on GitHub's website is signed by GitHub's key, so `task merge` refuses to build on it. Until the first merge, the tip of `main` is one of those: sign one commit on top of it by hand, **once**. Your signature covers all that is below it too, since the server checks the latest commit only. So look at the tip first, in the checkout of `main`, clean and up to date:
 
 ```
 git fetch origin main
-git fetch origin refs/pull/<number>/head
-git rev-parse FETCH_HEAD
-git merge-base --is-ancestor origin/main FETCH_HEAD && echo "descends from main"
-git commit-tree -S -p origin/main -F <message file> 'FETCH_HEAD^{tree}'
+git rev-parse origin/main
 ```
 
-Go on only if the third command printed the commit that you reviewed, and the fourth one its line. The last one prints the new commit:
+It has to print `f43c7b95ee3522b7a871d35e346fa2d1919085da`, the tip of `main` when this was written (#60). If it prints another commit, go through [the next section](#a-tip-that-your-key-did-not-sign) before you sign anything.
+
+The commands below check nothing of the list above: look at the pull request's checks and at its whole diff. `<tip>` is the full hash that you just checked, never `origin/main`, which can move:
+
+```
+git fetch origin refs/pull/<number>/head
+git rev-parse FETCH_HEAD
+git merge-base --is-ancestor <tip> FETCH_HEAD && echo "descends from the tip"
+```
+
+Go on only if the second command printed the commit that you reviewed, and the third one its line. This one signs, and prints the new commit:
+
+```
+git commit-tree -S -p <tip> -F <message file> 'FETCH_HEAD^{tree}'
+```
+
+Check its signature, then push it:
 
 ```
 git verify-commit <commit>
@@ -125,7 +138,28 @@ git push origin <commit>:refs/heads/main
 git merge --ff-only <commit>
 ```
 
-Then close the pull request by hand if it is still open: its branch does not hold that commit.
+If the push is refused because `main` moved, start again from the first command. At the end, close the pull request by hand if it is still open: its branch does not hold that commit.
+
+### A tip that your key did not sign
+
+After the first merge, only `task merge` writes `main`. When it stops because your key did not sign the tip, **treat that tip as an intrusion until you know what it is**, and sign nothing on top of it.
+
+1. Find the last commit that you vouched for. Before the first merge, it is the one named above. Later, it is the first line that has `G` and the whole fingerprint of your key:
+
+   ```
+   git fetch origin main
+   git log --format='%H %G? %GP %s' origin/main
+   ```
+
+2. List every commit since that one, then read all that they change:
+
+   ```
+   git log --show-signature --format=fuller <last commit>..origin/main
+   git diff <last commit> origin/main
+   ```
+
+3. Sign only if you know each commit and remember merging it yourself. Your name on GitHub proves nothing: a stolen session merges under it too. Then use the commands of the first merge, with the full hash of the tip that you reviewed.
+4. If you do not know one of them, sign nothing. End your GitHub sessions, revoke your tokens, and check the rulesets. The next commit that you sign has to take the unknown change out: before you push it, `git diff <last commit> <commit>` shows only what you know.
 
 ## Plan and apply
 
