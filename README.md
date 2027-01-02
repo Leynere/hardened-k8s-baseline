@@ -9,7 +9,7 @@ A hardened Kubernetes baseline on a single-node k3s cluster, managed end to end 
 1. **Personal values only in instance files, and some never at all.** The domain, emails and sizes live only in `terraform/`, `ansible/inventory/` and `manifests/overlays/`. They never appear in `ansible/roles/`, `manifests/base/` or `policies/`, so the reusable base can serve another deployment. The Access email and the host names of SSH and of the Kubernetes API come from variables, never in clear in the repository. The VPS IP, the OVH service name (`vps-….vps.ovh.net`) and the OVH and Cloudflare account IDs are never committed, not even in instance files: they come from the password manager.
 2. **No secret, key, state, plan or kubeconfig in Git.** [`.gitignore`](.gitignore) keeps them out of the working tree, and gitleaks checks every commit locally (pre-commit hook) and the whole history in CI. It runs with [`.gitleaks.toml`](.gitleaks.toml), which keeps gitleaks' default rules and adds one for OVH service names.
 3. **No repository secret, ever.** Any branch can rewrite a workflow file, and Renovate can edit workflows, so a repository secret is readable by anything that can push a branch. Tokens go only into environments that need the maintainer's approval, created with the workflows that use them (S7, #7; P1, #13). Until those workflows exist, `plan` and `apply` run from the maintainer's machine.
-4. **Only `task merge` (#4) signs and writes `main`.** Agents commit unsigned on their branches.
+4. **Only [`task merge`](#merge) signs and writes `main`.** Agents commit unsigned on their branches.
 5. **Public from the start.** Everything is public as soon as it is pushed: commits, workflow logs, pull request comments and issues. The `forbidden-values` pre-commit hook and the gitleaks rule guard rule 1; see [`THREAT_MODEL.md`](THREAT_MODEL.md#consequences) for their limits.
 
 See [`THREAT_MODEL.md`](THREAT_MODEL.md) for the tokens and keys behind these rules.
@@ -62,7 +62,113 @@ Also at the root: `AGENTS.md` (instructions for coding agents; `CLAUDE.md` point
 4. Run `task setup` to install the tools and the git hooks.
 5. Maintainer only: create `.forbidden-values` at the repository root, one value per line (a line starting with `#` is a comment; nothing may follow a value, and the hook refuses every commit while a line holds a `#` or whitespace after a value): the VPS IP, the OVH service name, the account IDs, the personal email and the two host names of [Plan and apply](#plan-and-apply). Save it as plain UTF-8 text (a BOM and CRLF endings are fine): in Windows PowerShell 5.1, `>` and `Out-File` write UTF-16, which the hook refuses, so use `Set-Content -Encoding UTF8`. Git ignores it, and the `forbidden-values` hook refuses a commit whose file names or contents hold one of them, without printing the value. Create it in the main checkout only: in a linked worktree (`git worktree add`), the hook reads the main checkout's list.
 6. Run `task ci` to run every pull request check locally. It needs Docker and the network, for `task test-ansible`. The Renovate check may print `WARN: RE2 not usable` and a stack trace: it has still passed if it ends with `Config validated successfully`.
-7. Run `task --list` to see the other tasks. `test` and `merge` fail until the issue named in their description implements them.
+7. Run `task --list` to see the other tasks. `test` fails until the issues named in its description implement it.
+
+## Merge
+
+From the maintainer's machine only, on Linux, in a terminal, with `main` checked out:
+
+```
+task merge PR=<number> HEAD=<commit>
+```
+
+`HEAD` is the last commit that you reviewed, as its full hash of 40 characters. **Note it when you review, not when you merge**: whoever can push to the branch can add a commit in between, and its checks can be green too. The command refuses a short hash or the name of a branch.
+
+**Run it only with `main` checked out, never with the branch of a pull request.** `task` reads the `Taskfile.yml` of the folder where it starts, so the branch would choose what runs, and no script can prevent that.
+
+1. It starts from a clean `main`, the same as on GitHub, whose tip the maintainer's key signed.
+2. It checks that the pull request is still at `HEAD`, then all that is listed below. `HEAD` is the commit whose checks it reads, and whose files it signs.
+3. It shows one squash commit, with its author and its message, and warns when a text would close an issue. It signs only after the answer `yes`, then pushes that commit to the pull request's branch, in the fork when there is one.
+4. It waits for green checks on that exact commit. When they wait for an approval, it says so and waits: approve them on GitHub.
+5. It fast-forwards `main` to that commit, on GitHub and in the checkout.
+
+It only reads GitHub's API, without a login, so it never approves anything. It looks at the checks every 90 seconds, because GitHub takes 60 requests an hour without a login. Nothing of the branch is run or checked out before the merge.
+
+**What it replaces:** the signed commit takes the place of all the commits of the pull request's branch. The push is refused when the branch is not at `HEAD` any more.
+
+It stops before it signs, and pushes nothing, when:
+
+- `main` is not checked out, not clean, or not the same as on GitHub, or its tip is not signed by the maintainer's key: GitHub's own key does not count;
+- the pull request is closed, a draft, or not for `main`, or it changes nothing;
+- it comes from a fork that is deleted, or where "Allow edits by maintainers" is off;
+- the name of its branch holds a character outside `A-Z a-z 0-9 . _ / -`;
+- `HEAD` is missing, is not a full hash, or is not the head of the pull request: its branch moved after the review;
+- its branch does not descend from the tip of `main`;
+- a check that the ruleset of `main` requires is missing, or any check is not a success: one that is skipped, still runs or waits for an approval stops it too;
+- gitleaks finds a secret or fails, or a file, a file name, the message, or the name or the email of the author or the committer holds a value of `.forbidden-values`. Without that list, it says so and goes on;
+- it adds or changes a submodule;
+- its title, a message or an author holds a character that a terminal does not show.
+
+**After a stop during the wait**, this command did not move `main`. When a check failed for a reason outside the change, run its job again on GitHub, then run the command that it printed: its `HEAD` is the commit that is already signed, so it goes on from there, without a new signature. When `main` moved, update the branch and start again.
+
+It needs:
+
+- `user.signingKey` in the git configuration, which gives exactly one secret GPG key;
+- a git login that can push to `main` and to the fork's branch. It reaches the fork with the protocol of `origin`, HTTPS or SSH.
+
+`task test-merge` tests it on local repositories, with keys made for the test and a stand-in for GitHub's API, without any account.
+
+### The first merge
+
+A commit merged on GitHub's website is signed by GitHub's key, so `task merge` refuses to build on it. Until the first merge, the tip of `main` is one of those: sign one commit on top of it by hand, **once**. Your signature covers all that is below it too, since the server checks the latest commit only. So look at what is there first, in the checkout of `main`, clean and up to date:
+
+```
+git fetch origin main
+git rev-parse refs/remotes/origin/main
+```
+
+It printed `f43c7b95ee3522b7a871d35e346fa2d1919085da` when this was written (#60). That only says which commit was the tip, not that someone checked it. **Before you sign, compare every commit under the tip with its pull request**: the same change as the commit that you reviewed, and no commit without a pull request (#4). If it prints another commit, go through [the next section](#a-tip-that-your-key-did-not-sign) too.
+
+The commands below do by hand what `task merge` does, and check nothing of the list above: look at the checks of the reviewed commit and at its whole diff. Two values are full hashes, never a name that can move: `<tip>`, which you just checked, and `<reviewed commit>`.
+
+```
+git fetch origin refs/pull/<number>/head
+git rev-parse FETCH_HEAD
+git merge-base --is-ancestor <tip> <reviewed commit> && echo "descends from the tip"
+```
+
+Go on only if the second command printed the reviewed commit, and the third one its line. For a fork, "Allow edits by maintainers" also has to be on, and the name of the branch may only hold `A-Z a-z 0-9 . _ / -`. This one signs, and prints the new commit:
+
+```
+git commit-tree -S -p <tip> -F <message file> '<reviewed commit>^{tree}'
+```
+
+Check its signature, then put it in the place of the branch's commits. `<repository>` is `origin`, or the address of the fork:
+
+```
+git verify-commit <commit>
+git push --force-with-lease=refs/heads/<branch>:<reviewed commit> <repository> <commit>:refs/heads/<branch>
+```
+
+Wait until the checks are green on `<commit>`: for a fork, approve their run first if it waits. Then move `main` to it:
+
+```
+git push origin <commit>:refs/heads/main
+git merge --ff-only <commit>
+```
+
+If the last push is refused because `main` moved, have the branch updated, review its new head, and start again from the first command.
+
+### A tip that your key did not sign
+
+After the first merge, only `task merge` writes `main`. When it stops because your key did not sign the tip, **treat that tip as an intrusion until you know what it is**, and sign nothing on top of it.
+
+1. Find the last commit that you vouched for. Before the first merge, it is the last one that you compared with its pull request. Later, it is the first line whose second field is exactly `G`, and the third one the whole fingerprint of your key. `git verify-commit <commit>` has to agree:
+
+   ```
+   git fetch origin main
+   git log --format='%H %G? %GP' refs/remotes/origin/main
+   ```
+
+2. List every commit since that one, then read all that they change. Trust only the command above for a signature: a commit can write anything in its message or its author, a good signature included. The names are long on purpose: a tag can be called `origin/main`, and git would take it first.
+
+   ```
+   git log --no-show-signature --format=fuller <last commit>..refs/remotes/origin/main
+   git diff <last commit> refs/remotes/origin/main
+   ```
+
+3. Sign only if you know each commit and remember merging it yourself. Your name on GitHub proves nothing: a stolen session merges under it too. Then use the commands of the first merge, with the full hash of the tip that you reviewed.
+4. If you do not know one of them, sign nothing. End your GitHub sessions, revoke your tokens, and check the rulesets. The next commit that you sign has to take the unknown change out: before you push it, `git diff <last commit> <commit>` shows only what you know.
 
 ## Plan and apply
 

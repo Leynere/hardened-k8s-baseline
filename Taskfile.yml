@@ -82,6 +82,11 @@ tasks:
     cmds:
       - bash scripts/test-collections.sh
 
+  test-merge:
+    desc: Test task merge on local repositories, without any account
+    cmds:
+      - python3 -I scripts/test-merge.py
+
   test-ansible:
     desc: Set up a Debian 13 container as the server, with Debian's Ansible, and test it (needs Docker)
     cmds:
@@ -108,6 +113,7 @@ tasks:
       - task: test-terraform
       - task: test-check-state
       - task: test-collections
+      - task: test-merge
       - task: test-ansible
       - task: zizmor
       - task: renovate-config
@@ -139,8 +145,11 @@ tasks:
       - python3 -I scripts/with-values.py {{shellQuote .STACK}} {{.CLI_ARGS}}
 
   merge:
-    desc: "Not implemented yet: see #4"
-    cmds: [{task: todo, vars: {NAME: merge, ISSUE: "#4"}}]
+    desc: "Merge a pull request into main, as one commit that the maintainer signs: task merge PR=<number> HEAD=<full hash of the reviewed commit>"
+    interactive: true
+    requires: {vars: [PR, HEAD]}
+    cmds:
+      - python3 -I scripts/merge.py {{shellQuote .PR}} {{shellQuote .HEAD}}
 
   check-state:
     desc: "Look for a secret in the states that CI can read, with values pasted in a prompt"
