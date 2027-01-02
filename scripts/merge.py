@@ -366,11 +366,11 @@ def no_secret(tip: str, commit: str) -> None:
         raise Stop(f"gitleaks finds a secret. To see where: gitleaks git --config .gitleaks.toml --redact --verbose "
                    f"--ignore-gitleaks-allow --log-opts '{' '.join((*shown, '-1', commit))}' .\n")
     # It exits with 0 when git could not read the commit: it then counts none. That
-    # is right only for a commit that adds no line.
+    # can be right only for a commit that adds no line.
     output = text_of(done.stderr)
     added = any(line.split("\t")[0] != "0" for line in git("diff", "--numstat", *shown, tip, commit).splitlines())
     read = re.search(r"\b([0-9]+) commits scanned", output)
-    if done.returncode or re.search(r"\bERR\b", output) or not read or int(read[1]) != added:
+    if done.returncode or re.search(r"\bERR\b", output) or not read or int(read[1]) < added:
         raise Stop("gitleaks failed")
 
 

@@ -172,6 +172,7 @@ class Hub(ThreadingHTTPServer):
         self.required: list[dict] = [{"context": "pre-commit", "integration_id": APP}, {"context": "gitleaks"}]
         self.app = APP  # the one that made the checks
         self.more: list[dict] = []  # other checks that ran
+        self.unread = 0  # checks that ran too, and that the page does not hold
         self.status = {"state": "pending", "total_count": 0}  # what GitHub gives when there is none
         threading.Thread(target=self.serve_forever, args=(0.05,), daemon=True).start()
 
@@ -202,7 +203,7 @@ class Hub(ThreadingHTTPServer):
             {"name": name, "status": status, "conclusion": conclusion, "app": {"id": self.app}, "html_url": f"{RUN_PAGE}/job/{n}"}
             for n, (name, (status, conclusion)) in enumerate(found)
         ] + self.more
-        return {"total_count": len(checks), "check_runs": checks}
+        return {"total_count": len(checks) + self.unread, "check_runs": checks}
 
     def workflow_runs(self, commit: str) -> dict:
         if commit != self.reviewed:
@@ -456,6 +457,22 @@ def submodule(world: World) -> None:
     world.git("push", "--quiet", str(world.bare[world.source]), f"HEAD:refs/heads/{BRANCH}", at=world.work)
 
 
+def without_lines(world: World) -> None:
+    """It removes lines, and adds none."""
+    first = (world.work / ".gitignore").read_text().splitlines(keepends=True)[0]
+    world.commit({".gitignore": first}, "feat(#7): a file")
+
+
+def without_file(world: World) -> None:
+    (world.work / ".gitignore").unlink()
+    world.commit({}, "feat(#7): a file")
+
+
+def other_mode(world: World) -> None:
+    (world.work / ".gitignore").chmod(0o755)
+    world.commit({}, "feat(#7): a file")
+
+
 def other_branch(world: World) -> None:
     world.git("switch", "--quiet", "--create", "other")
 
@@ -520,6 +537,9 @@ CASES = [
     partial(merges, "a fork, with several commits", branch=several, message=SEVERAL),
     partial(merges, "an origin over SSH: the fork is reached the same way", origin=f"git@github.com:{UPSTREAM}.git"),
     partial(merges, "a branch that changes what the tools read", branch=holding(HOSTILE), message="feat(#7): a file (#7)"),
+    *(partial(merges, f"a branch that {what}", branch=branch, message="feat(#7): a file (#7)") for what, branch in (
+        ("only removes lines", without_lines), ("only deletes a file", without_file), ("only changes a mode", other_mode),
+        ("only adds an empty file", holding({"empty": ""})))),
     partial(merges, "checks that wait for an approval, then pass", WAITS, RUN_PAGE, "No check has started yet.", "The checks are running.",
             prepare=given(after=["none", "approval", "approval", "pending", "success"])),
     partial(merges, "a title and a body that close issues", f"{CLOSING}#12, other/repository#3,", message="Fixes #12: a file (#7)\n\nWhy.",
@@ -529,8 +549,9 @@ CASES = [
     partial(merges, "the same command after Ctrl+C during the wait: no new signature", ASKS, ASKS_AGAIN, prepare=given(after=["pending"]),
             dialog=[*YES, ("The checks are running.", "\x03"), (LATER, then_green), ("READY> ", "task merge PR=7" + ENTER),
                     (ASKS_AGAIN, "yes" + ENTER)]),
-    partial(merges, "an API that takes no more requests for a second", "GitHub's API takes no more requests for now",
-            prepare=given(first=[(403, {"retry-after": "1"})])),
+    *(partial(merges, f"an API that takes no more requests: {next(iter(headers))}", "GitHub's API takes no more requests for now",
+              prepare=given(first=[(403, headers)]))
+      for headers in ({"retry-after": "1"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1"})),
     # main, here.
     partial(stops, "the tip of main is not signed", BAD_TIP, key=None),
     partial(stops, "the tip of main is signed by another key", BAD_TIP, key=OTHER),
@@ -564,6 +585,7 @@ CASES = [
     partial(stops, "a check from another app than the required one", "pre-commit (missing)", prepare=given(app=1)),
     partial(stops, "a check that is not required, and not green", "another (neutral)", prepare=given(
         more=[{"name": "another", "status": "completed", "conclusion": "neutral", "app": {"id": APP}, "html_url": RUN_PAGE}])),
+    partial(stops, "more checks than one page holds", "GitHub's API has more than one page", prepare=given(unread=1)),
     partial(stops, "a commit status that failed", "the commit status (failure)", prepare=given(status={"state": "failure", "total_count": 1})),
     partial(stops, "a ruleset that requires no check", "the ruleset of main requires no check", prepare=given(required=[])),
     # Secrets and forbidden values.
