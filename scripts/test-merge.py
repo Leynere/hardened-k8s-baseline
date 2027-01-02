@@ -21,6 +21,7 @@ import string
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,7 +41,7 @@ RUN_PAGE = f"https://github.com/{UPSTREAM}/actions/runs/1"
 APP = 15368
 ASKS, ASKS_AGAIN = "Sign this commit and push it to ", "You signed this commit already."
 ANSWER = "[yes/no] "
-UNSIGNED, LATER = "Nothing was signed.", "main did not move. Once that is solved, `task merge PR=7` goes on from the signed commit."
+UNSIGNED, LATER = "Nothing was signed.", "main did not move. Once that is solved, `task merge PR=7 HEAD={now}` goes on from the signed commit."
 
 # What the API says of a commit: its workflow run, and the second check that the
 # ruleset requires. None: there is none.
@@ -338,13 +339,15 @@ def one_commit(world: World) -> None:
 def case(
     name: str, says: list[str], code: int, end: End, dialog: Dialog, *, branch: Act = one_commit, prepare: Act | None = None,
     fork: bool = True, key: str | None = MAINTAINER, origin: str = f"https://github.com/{UPSTREAM}.git",
-    never: tuple[str, ...] = (), command: str = "task merge PR=7",
+    never: tuple[str, ...] = (), command: str = "task merge PR=7 HEAD={reviewed}",
 ) -> Result:
     """Runs the task on a pull request.
 
     says: what has to be on the screen, once each. branch: makes the branch.
     prepare: changes the world before the task starts. key: the one that signed
-    the tip of main. never: what may not be on the screen.
+    the tip of main. never: what may not be on the screen. In the command, in says
+    and in the dialog, {reviewed} is the commit that the maintainer reviewed, {short}
+    the same without its last character, and {now} where the branch is at that time.
     """
     with tempfile.TemporaryDirectory() as temporary:
         world = World(Path(temporary), FORK if fork else UPSTREAM, key, origin)
@@ -355,20 +358,25 @@ def case(
             if prepare:
                 prepare(world)
             refs, signed = world.refs(), world.signed()
+
+            def fill(text: str) -> str:
+                text = text.replace("{reviewed}", reviewed).replace("{short}", reviewed[:-1])
+                return text.replace("{now}", world.head(world.source, BRANCH))
+
             session.wait("READY> ")
-            session.send(command + ENTER)
+            session.send(fill(command) + ENTER)
             for text, act in dialog:
-                session.wait(text)
+                session.wait(fill(text))
                 if callable(act):
                     act(world)
                 else:
-                    session.send(act)
+                    session.send(fill(act))
             session.wait("READY> ")
             screen = session.screen.replace("\r\n", "\n")
             session.send("exit" + ENTER)
             session.bash.wait(LIMIT)
 
-            wrong = [f"the screen does not say {text!r} once" for text in says if screen.count(text) != 1]
+            wrong = [f"the screen does not say {text!r} once" for text in map(fill, says) if screen.count(text) != 1]
             wrong += [f"the screen shows {text!r}" for text in never if text in session.screen]
             _, _, last = screen.rpartition("READY> task merge")
             if code and f"exit status {code}\n" not in last or not code and "exit status" in last:
@@ -522,6 +530,23 @@ def refuses_main(world: World) -> None:
     hook.chmod(0o755)
 
 
+def slow_to_answer(world: World) -> None:
+    """The fork takes the push, and answers late."""
+    hook = world.bare[FORK] / "hooks" / "post-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text('#!/bin/sh\ntouch "$HOME/taken"\nexec sleep 10\n')
+    hook.chmod(0o755)
+
+
+def ctrl_c_once_taken(world: World) -> None:
+    end = time.monotonic() + LIMIT
+    while not (world.home / "taken").exists():
+        if time.monotonic() > end:
+            raise TimeoutError("the push did not reach the fork")
+        time.sleep(0.05)
+    world.session.send("\x03")
+
+
 def then_green(world: World) -> None:
     world.hub.after = ["success"]
 
@@ -532,6 +557,8 @@ def new_commit(world: World) -> None:
 
 FORBIDDEN = "fv" + secrets.token_hex(8)
 TOKEN = "ghp_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+LONG = f"co-authored-by:{' ' * 5000}x"  # a pattern that tries each way to cut the spaces takes minutes
+USAGE = "usage: task merge PR=<number> HEAD=<"
 SECRET = "gitleaks finds a secret."
 NOT_GREEN = " are not green:"
 WAITS = "The checks wait for your approval, which this command never gives:"
@@ -544,21 +571,22 @@ NOT_IN_A_FILE = "is in the name of a file, in the message, or in the name or the
 
 CASES = [
     # Merged.
-    partial(merges, "a branch of the same repository", fork=False),
+    partial(merges, "a branch of the same repository", "There is no .forbidden-values here: nothing was checked against it.", fork=False),
     partial(merges, "a fork, with several commits", branch=several, message=SEVERAL),
     partial(merges, "an origin over SSH: the fork is reached the same way", origin=f"git@github.com:{UPSTREAM}.git"),
     partial(merges, "a branch that changes what the tools read", branch=holding(HOSTILE), message="feat(#7): a file (#7)"),
     *(partial(merges, f"a branch that {what}", branch=branch, message="feat(#7): a file (#7)") for what, branch in (
         ("only removes lines", without_lines), ("only deletes a file", without_file), ("only changes a mode", other_mode),
         ("only adds an empty file", holding({"empty": ""})))),
+    partial(merges, "a message that is long to read", branch=holding({"a": "a\n"}, f"feat: a\n\n{LONG}"), message=f"feat(#7): a file (#7)\n\n{LONG}"),
     partial(merges, "checks that wait for an approval, then pass", WAITS, RUN_PAGE, "No check has started yet.", "The checks are running.",
             prepare=given(after=["none", "approval", "approval", "pending", "success"])),
     partial(merges, "a title and a body that close issues", f"{CLOSING}#12, other/repository#3,", message="Fixes #12: a file (#7)\n\nWhy.",
             prepare=given(pull={"title": "Fixes #12: a file", "body": "Closes: other/repository#3"})),
     partial(merges, "fix(#4): closes nothing", message="fix(#4): a file (#7)\n\nWhy.", never=(CLOSING,),
             prepare=given(pull={"title": "fix(#4): a file"})),
-    partial(merges, "the same command after Ctrl+C during the wait: no new signature", ASKS, ASKS_AGAIN, prepare=given(after=["pending"]),
-            dialog=[*YES, ("The checks are running.", "\x03"), (LATER, then_green), ("READY> ", "task merge PR=7" + ENTER),
+    partial(merges, "the command that Ctrl+C gives during the wait: no new signature", ASKS, ASKS_AGAIN, prepare=given(after=["pending"]),
+            dialog=[*YES, ("The checks are running.", "\x03"), (LATER, then_green), ("READY> ", "task merge PR=7 HEAD={now}" + ENTER),
                     (ASKS_AGAIN, "yes" + ENTER)]),
     *(partial(merges, f"an API that takes no more requests: {next(iter(headers))}", "GitHub's API takes no more requests for now",
               prepare=given(first=[(403, headers)]))
@@ -577,10 +605,14 @@ CASES = [
             prepare=lambda world: world.git("remote", "set-url", "origin", "https://github.com.example.net/example/baseline")),
     # The pull request.
     partial(stops, "a branch that does not descend from the tip", "does not descend from the tip of main", prepare=signed_main_moves),
-    partial(stops, "a branch that moved before the fetch", "the branch moved since", prepare=given(pull={"head": {"sha": "1" * 40}})),
+    partial(stops, "a branch that moved before the fetch", "the branch moved since", prepare=given(pull={"head": {"sha": "1" * 40}}),
+            command=f"task merge PR=7 HEAD={'1' * 40}"),
     *(partial(stops, f"a branch name with {character!a}", WRONG_NAME, prepare=given(pull={"head": {"ref": f"bot/a{character}b"}}))
       for character in (" ", "$", ";", "`", "\u00e9", "\n")),
     partial(stops, "\"Allow edits by maintainers\" is off", '"Allow edits by maintainers" is off', prepare=given(pull={"maintainer_can_modify": False})),
+    partial(stops, "a branch that is main itself", "the branch of the pull request is main itself", fork=False,
+            prepare=given(pull={"head": {"ref": "main"}})),
+    partial(stops, "a title of two lines", "the title of the pull request is not one line", prepare=given(pull={"title": "a\nb"})),
     partial(stops, "a deleted fork", "the repository of the pull request's branch is deleted", prepare=given(pull={"head": {"repo": None}})),
     partial(stops, "a closed pull request", "the pull request is not open", prepare=given(pull={"state": "closed"})),
     partial(stops, "a draft", "the pull request is a draft", prepare=given(pull={"draft": True})),
@@ -589,6 +621,13 @@ CASES = [
     partial(stops, "a submodule", "adds or changes a submodule", branch=submodule),
     partial(stops, "a control character in the message", "does not show: U+001B", branch=holding({"a": "a\n"}, "feat: a\n\n\x1b[2Kb")),
     partial(stops, "an invisible character in the title", "does not show: U+202E", prepare=given(pull={"title": "a\u202eb"})),
+    # The reviewed commit. The task itself stops when HEAD is missing, before the script.
+    partial(case, "HEAD is missing", ["missing required variables: HEAD"], 206, untouched, [], never=(ASKS,),
+            command='task merge PR=7; echo "exit status $?"'),
+    *(partial(stops, f"HEAD is {what}", USAGE, code=2, command=f"task merge PR=7 HEAD={value}") for what, value in (
+        ("empty", ""), ("too short", "{short}"), ("too long", "{reviewed}0"), ("the name of the branch", BRANCH),
+        ("a hash, then a command", """'{reviewed};touch "$HOME/ran"'"""))),
+    partial(stops, "HEAD is an older commit: the branch moved after the review", "the head of the pull request is {now}, not HEAD", prepare=new_commit),
     # Its checks.
     *(partial(stops, f"a check: {state}", NOT_GREEN, says, prepare=given(before=state)) for state, says in (
         ("failure", "gitleaks (failure)"), ("pending", "gitleaks (in_progress)"), ("skipped", "gitleaks (skipped)"),
@@ -606,7 +645,8 @@ CASES = [
     partial(stops, "a secret that the branch hides from the tools", SECRET, never=SECRETS, branch=holding(HOSTILE | {"a": f"\0{TOKEN}\n"})),
     partial(stops, "gitleaks fails", "gitleaks failed", prepare=gitleaks_is("exit 1")),
     partial(stops, "gitleaks reads no commit", "gitleaks failed", prepare=gitleaks_is("echo '0 commits scanned.' >&2")),
-    partial(stops, "gitleaks is not installed", "gitleaks did not run", prepare=without_gitleaks, command='PATH="$HOME/commands" task merge PR=7'),
+    partial(stops, "gitleaks is not installed", "gitleaks did not run", prepare=without_gitleaks, 
+            command='PATH="$HOME/commands" task merge PR=7 HEAD={reviewed}'),
     partial(stops, "a forbidden value in a file", "a value of .forbidden-values is in 'docs/a'", never=VALUES, prepare=forbids,
             branch=holding({"docs/a": f"x {FORBIDDEN.upper()}\n"})),
     partial(stops, "a forbidden value in the name of a file", NOT_IN_A_FILE, never=VALUES, prepare=forbids,
@@ -623,14 +663,20 @@ CASES = [
     partial(stops, "the API: a redirect, not followed", "GitHub's API answers HTTP 302", prepare=given(first=[(302, {"Location": "/elsewhere"})])),
     # The command and the question.
     partial(stops, "the answer no", "the answer is not yes", never=(), dialog=[(ASKS, "no" + ENTER)]),
+    partial(stops, "a yes that was typed before the question", "the answer is not yes", never=(),
+            dialog=[("task: [merge]", "yes" + ENTER), (ASKS, "no" + ENTER)]),
     partial(stops, "an empty answer", "the answer is not yes", never=(), dialog=[(ASKS, ENTER)]),
     partial(stops, "Ctrl+C at the question", "stopped. ", never=(), code=130, dialog=[(ANSWER, "\x03")]),
     partial(stops, "Ctrl+D at the question", "stopped. ", never=(), code=130, dialog=[(ANSWER, "\x04")]),
-    partial(stops, "an argument that is not a number", "usage: task merge PR=<number>", code=2, command="""task merge PR='7;touch "$HOME/ran"'"""),
-    partial(stops, "no terminal", "the question needs a terminal", code=2, command="task merge PR=7 </dev/null"),
+    partial(stops, "an argument that is not a number", USAGE, code=2,
+            command="""task merge PR='7;touch "$HOME/ran"' HEAD={reviewed}"""),
+    partial(stops, "no terminal", "the question needs a terminal", code=2, command="task merge PR=7 HEAD={reviewed} </dev/null"),
     # After the signature.
     partial(stops_late, "the branch moves during the question", "the branch moved, or the push to it was refused",
-            "main did not move, and nothing was pushed.", branch_kept, dialog=[(ASKS, new_commit), ("", "yes" + ENTER)]),
+            "main did not move. If the pull request is at the signed commit now, ", branch_kept, dialog=[(ASKS, new_commit), ("", "yes" + ENTER)]),
+    partial(case, "Ctrl+C when GitHub took the push to the branch, and did not answer yet",
+            ["main did not move. If the pull request is at the signed commit now, `task merge PR=7 HEAD={now}` goes on from it."], 130, pushed,
+            [*YES, ("Signed: ", ctrl_c_once_taken)], prepare=slow_to_answer, never=("Merged:",)),
     partial(stops_late, "a check fails on the signed commit", NOT_GREEN, LATER, pushed, prepare=given(after=["pending", "failure"])),
     partial(stops_late, "a required check never ran on the signed commit", "gitleaks (missing)", LATER, pushed, prepare=given(after=["missing"])),
     partial(stops_late, "main moves during the wait", "main moved during the wait", "This command did not move main.", main_kept,

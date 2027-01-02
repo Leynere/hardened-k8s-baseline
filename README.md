@@ -69,20 +69,22 @@ Also at the root: `AGENTS.md` (instructions for coding agents; `CLAUDE.md` point
 From the maintainer's machine only, on Linux, in a terminal, with `main` checked out:
 
 ```
-task merge PR=<number>
+task merge PR=<number> HEAD=<commit>
 ```
+
+`HEAD` is the last commit that you reviewed, as its full hash of 40 characters. **Note it when you review, not when you merge**: whoever can push to the branch can add a commit in between, and its checks can be green too. The command refuses a short hash or the name of a branch.
 
 **Run it only with `main` checked out, never with the branch of a pull request.** `task` reads the `Taskfile.yml` of the folder where it starts, so the branch would choose what runs, and no script can prevent that.
 
 1. It starts from a clean `main`, the same as on GitHub, whose tip the maintainer's key signed.
-2. It checks the pull request, as listed below.
+2. It checks that the pull request is still at `HEAD`, then all that is listed below. `HEAD` is the commit whose checks it reads, and whose files it signs.
 3. It shows one squash commit, with its author and its message, and warns when a text would close an issue. It signs only after the answer `yes`, then pushes that commit to the pull request's branch, in the fork when there is one.
 4. It waits for green checks on that exact commit. When they wait for an approval, it says so and waits: approve them on GitHub.
 5. It fast-forwards `main` to that commit, on GitHub and in the checkout.
 
 It only reads GitHub's API, without a login, so it never approves anything. It looks at the checks every 90 seconds, because GitHub takes 60 requests an hour without a login. Nothing of the branch is run or checked out before the merge.
 
-**What it replaces:** the signed commit takes the place of all the commits of the pull request's branch. The push is refused when the branch moved since the reviewed commit, whose hash is printed first.
+**What it replaces:** the signed commit takes the place of all the commits of the pull request's branch. The push is refused when the branch is not at `HEAD` any more.
 
 It stops before it signs, and pushes nothing, when:
 
@@ -90,13 +92,14 @@ It stops before it signs, and pushes nothing, when:
 - the pull request is closed, a draft, or not for `main`, or it changes nothing;
 - it comes from a fork that is deleted, or where "Allow edits by maintainers" is off;
 - the name of its branch holds a character outside `A-Z a-z 0-9 . _ / -`;
-- its branch moved, or does not descend from the tip of `main`;
+- `HEAD` is missing, is not a full hash, or is not the head of the pull request: its branch moved after the review;
+- its branch does not descend from the tip of `main`;
 - a check that the ruleset of `main` requires is missing, or any check is not a success: one that is skipped, still runs or waits for an approval stops it too;
 - gitleaks finds a secret or fails, or a file, a file name, the message, or the name or the email of the author or the committer holds a value of `.forbidden-values`. Without that list, it says so and goes on;
 - it adds or changes a submodule;
 - its title, a message or an author holds a character that a terminal does not show.
 
-**After a stop during the wait**, this command did not move `main`. When a check failed for a reason outside the change, run its job again on GitHub, then run the same command: it goes on from the commit that is already signed, without a new signature. When `main` moved, update the branch and start again.
+**After a stop during the wait**, this command did not move `main`. When a check failed for a reason outside the change, run its job again on GitHub, then run the command that it printed: its `HEAD` is the commit that is already signed, so it goes on from there, without a new signature. When `main` moved, update the branch and start again.
 
 It needs:
 
@@ -107,55 +110,61 @@ It needs:
 
 ### The first merge
 
-A commit merged on GitHub's website is signed by GitHub's key, so `task merge` refuses to build on it. Until the first merge, the tip of `main` is one of those: sign one commit on top of it by hand, **once**. Your signature covers all that is below it too, since the server checks the latest commit only. So look at the tip first, in the checkout of `main`, clean and up to date:
+A commit merged on GitHub's website is signed by GitHub's key, so `task merge` refuses to build on it. Until the first merge, the tip of `main` is one of those: sign one commit on top of it by hand, **once**. Your signature covers all that is below it too, since the server checks the latest commit only. So look at what is there first, in the checkout of `main`, clean and up to date:
 
 ```
 git fetch origin main
-git rev-parse origin/main
+git rev-parse refs/remotes/origin/main
 ```
 
-It has to print `f43c7b95ee3522b7a871d35e346fa2d1919085da`, the tip of `main` when this was written (#60). If it prints another commit, go through [the next section](#a-tip-that-your-key-did-not-sign) before you sign anything.
+It printed `f43c7b95ee3522b7a871d35e346fa2d1919085da` when this was written (#60). That only says which commit was the tip, not that someone checked it. **Before you sign, compare every commit under the tip with its pull request**: the same change as the commit that you reviewed, and no commit without a pull request (#4). If it prints another commit, go through [the next section](#a-tip-that-your-key-did-not-sign) too.
 
-The commands below check nothing of the list above: look at the pull request's checks and at its whole diff. `<tip>` is the full hash that you just checked, never `origin/main`, which can move:
+The commands below do by hand what `task merge` does, and check nothing of the list above: look at the checks of the reviewed commit and at its whole diff. Two values are full hashes, never a name that can move: `<tip>`, which you just checked, and `<reviewed commit>`.
 
 ```
 git fetch origin refs/pull/<number>/head
 git rev-parse FETCH_HEAD
-git merge-base --is-ancestor <tip> FETCH_HEAD && echo "descends from the tip"
+git merge-base --is-ancestor <tip> <reviewed commit> && echo "descends from the tip"
 ```
 
-Go on only if the second command printed the commit that you reviewed, and the third one its line. This one signs, and prints the new commit:
+Go on only if the second command printed the reviewed commit, and the third one its line. For a fork, "Allow edits by maintainers" also has to be on, and the name of the branch may only hold `A-Z a-z 0-9 . _ / -`. This one signs, and prints the new commit:
 
 ```
-git commit-tree -S -p <tip> -F <message file> 'FETCH_HEAD^{tree}'
+git commit-tree -S -p <tip> -F <message file> '<reviewed commit>^{tree}'
 ```
 
-Check its signature, then push it:
+Check its signature, then put it in the place of the branch's commits. `<repository>` is `origin`, or the address of the fork:
 
 ```
 git verify-commit <commit>
+git push --force-with-lease=refs/heads/<branch>:<reviewed commit> <repository> <commit>:refs/heads/<branch>
+```
+
+Wait until the checks are green on `<commit>`: for a fork, approve their run first if it waits. Then move `main` to it:
+
+```
 git push origin <commit>:refs/heads/main
 git merge --ff-only <commit>
 ```
 
-If the push is refused because `main` moved, start again from the first command. At the end, close the pull request by hand if it is still open: its branch does not hold that commit.
+If the last push is refused because `main` moved, have the branch updated, review its new head, and start again from the first command.
 
 ### A tip that your key did not sign
 
 After the first merge, only `task merge` writes `main`. When it stops because your key did not sign the tip, **treat that tip as an intrusion until you know what it is**, and sign nothing on top of it.
 
-1. Find the last commit that you vouched for. Before the first merge, it is the one named above. Later, it is the first line that has `G` and the whole fingerprint of your key:
+1. Find the last commit that you vouched for. Before the first merge, it is the last one that you compared with its pull request. Later, it is the first line whose second field is exactly `G`, and the third one the whole fingerprint of your key. `git verify-commit <commit>` has to agree:
 
    ```
    git fetch origin main
-   git log --format='%H %G? %GP %s' origin/main
+   git log --format='%H %G? %GP' refs/remotes/origin/main
    ```
 
-2. List every commit since that one, then read all that they change:
+2. List every commit since that one, then read all that they change. Trust only the command above for a signature: a commit can write anything in its message or its author, a good signature included. The names are long on purpose: a tag can be called `origin/main`, and git would take it first.
 
    ```
-   git log --show-signature --format=fuller <last commit>..origin/main
-   git diff <last commit> origin/main
+   git log --no-show-signature --format=fuller <last commit>..refs/remotes/origin/main
+   git diff <last commit> refs/remotes/origin/main
    ```
 
 3. Sign only if you know each commit and remember merging it yourself. Your name on GitHub proves nothing: a stolen session merges under it too. Then use the commands of the first merge, with the full hash of the tip that you reviewed.

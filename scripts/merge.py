@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Merges a pull request into `main`, as one commit that the maintainer signs.
 
-  merge.py <number of the pull request>
+  merge.py <number of the pull request> <full hash of the commit that was reviewed>
 
 It starts from a clean `main` whose tip the maintainer's key signed, checks the
 pull request, shows one squash commit, and asks. It signs that commit, pushes it to
 the branch of the pull request, waits for green checks on that exact commit, then
-fast-forwards `main` to it. After a stop during the wait, the same command goes on
-from the commit that is already signed.
+fast-forwards `main` to it. After a stop during the wait, it gives the command that
+goes on from the commit that is already signed.
+
+The hash comes from the maintainer, and never from GitHub's answer: whoever can push
+to the branch could add a commit between the review and this command.
 
 Nothing of the branch is run or checked out before the merge: the commit is made
 from git's objects, and the checks are those of `main`, in this checkout. GitHub's
@@ -38,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FOUND = 3  # what gitleaks exits with on a finding: its own errors give 1
 NAME = r"[A-Za-z0-9-]+/(?!\.{1,2}(?:\.git)?\Z)[A-Za-z0-9._-]+?"  # owner/name on GitHub
 ORIGIN = re.compile(rf"(https://github\.com/|git@github\.com:|ssh://git@github\.com/)({NAME})(?:\.git)?")
-CO_AUTHOR = re.compile(r"^[ \t]*co-authored-by:[ \t]*([^<>\n]*?)[ \t]*<([^<>\n]+)>[ \t]*$", re.I | re.M)
+CO_AUTHOR = re.compile(r"^[ \t]*co-authored-by:([^<>\n]*)<([^<>\n]+)>[ \t]*$", re.I | re.M)
 CLOSES = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?::\s*|\s+)"
     r"((?:[\w.-]+/[\w.-]+)?#\d+|GH-\d+|https://github\.com/[\w.-]+/[\w.-]+/issues/\d+)",
@@ -61,7 +64,7 @@ class PullRequest(NamedTuple):
     page: str  # its address, for the maintainer
     repository: str  # owner/name of the one that holds the branch
     branch: str
-    head: str
+    head: str  # the commit that the maintainer reviewed, and the head on GitHub
 
 
 def hidden(character: str) -> bool:
@@ -290,7 +293,7 @@ def maintainer() -> str:
     return fingerprint
 
 
-def pull_request(repository: str, number: int) -> PullRequest:
+def pull_request(repository: str, number: int, reviewed: str) -> PullRequest:
     answer = get(f"/repos/{repository}/pulls/{number}")
     head, base = answer["head"], answer["base"]
     if answer["state"] != "open":
@@ -311,7 +314,9 @@ def pull_request(repository: str, number: int) -> PullRequest:
             raise Stop('"Allow edits by maintainers" is off, so the signed commit cannot go to the fork')
     elif branch == "main":
         raise Stop("the branch of the pull request is main itself")
-    return PullRequest(number, answer["title"].strip(), answer["body"] or "", answer["html_url"], source, branch, head["sha"])
+    if head["sha"] != reviewed:
+        raise Stop(f"the head of the pull request is {head['sha']}, not HEAD, {reviewed}: review what changed first")
+    return PullRequest(number, answer["title"].strip(), answer["body"] or "", answer["html_url"], source, branch, reviewed)
 
 
 def details(commit: str) -> tuple[str, str, str, str]:
@@ -336,7 +341,7 @@ def squash(request: PullRequest, tip: str) -> tuple[dict[str, str], str]:
     authors: dict[str, str] = {}
     for other_name, other_email, _, message in commits:
         for co_name, co_email in [(other_name, other_email), *CO_AUTHOR.findall(message)]:
-            authors.setdefault(co_email.lower(), f"Co-authored-by: {co_name} <{co_email}>")
+            authors.setdefault(co_email.lower(), f"Co-authored-by: {co_name.strip()} <{co_email}>")
     del authors[email.lower()]
     if len(commits) == 1:
         messages = [only.partition("\n")[2]]
@@ -440,19 +445,19 @@ def ask(question: str) -> None:
         raise Stop("the answer is not yes")
 
 
-def merge(number: int, done: list[str]) -> None:
+def merge(number: int, reviewed: str, done: list[str]) -> None:
     """`done` gets what was done already, for the message of a stop."""
     prefix, repository = origin()
     tip = main_tip()
     fingerprint = maintainer()
     if not signed(tip, fingerprint):
         raise Stop(f"the tip of main, {tip}, is not signed by the key of user.signingKey")
-    request = pull_request(repository, number)
+    request = pull_request(repository, number, reviewed)
     address, ref = f"{prefix}{request.repository}.git", f"refs/heads/{request.branch}"
     fetch(address, ref)
     if git("rev-parse", "--verify", "FETCH_HEAD^{commit}") != request.head:
         raise Stop("the branch moved since GitHub's API gave its commit")
-    # From here on, only the full hash of the reviewed commit counts.
+    # Only this hash counts from here on, and never the name of the branch.
     if run_git("merge-base", "--is-ancestor", tip, request.head).returncode:
         raise Stop(f"{request.head} does not descend from the tip of main: update the branch first")
     if tree(tip) == tree(request.head):
@@ -475,7 +480,6 @@ def merge(number: int, done: list[str]) -> None:
     not_forbidden(tip, commit, message)
 
     show(request, tip, commit, message)
-    goes_on_later = f"main did not move. Once that is solved, `task merge PR={number}` goes on from the signed commit."
     if goes_on:
         ask("You signed this commit already. Wait for its checks, then move main to it?")
     else:
@@ -487,8 +491,11 @@ def merge(number: int, done: list[str]) -> None:
         if not signed(commit, fingerprint):
             raise Stop("the new commit is not signed by the key of user.signingKey")
         say(f"Signed: {commit}. It replaces {request.head} on {request.repository}:{request.branch}.")
+        # GitHub can take the push without this command knowing it, such as on Ctrl+C.
+        done.append(f"main did not move. If the pull request is at the signed commit now, `task merge PR={number} HEAD={commit}` goes on from it.")
         if refused := push(address, f"--force-with-lease={ref}:{request.head}", f"{commit}:{ref}"):
             raise Stop(f"the branch moved, or the push to it was refused: {refused}\n")
+    goes_on_later = f"main did not move. Once that is solved, `task merge PR={number} HEAD={commit}` goes on from the signed commit."
     done.append(goes_on_later)
 
     wait_green(repository, commit)
@@ -510,11 +517,11 @@ def merge(number: int, done: list[str]) -> None:
 def main() -> int:
     done = ["Nothing was signed."]
     try:
-        if len(sys.argv) != 2 or not re.fullmatch(r"[1-9][0-9]{0,8}", sys.argv[1]):
-            raise Stop("usage: task merge PR=<number>", 2)
+        if len(sys.argv) != 3 or not re.fullmatch(r"[1-9][0-9]{0,8}", sys.argv[1]) or not re.fullmatch(r"[0-9a-f]{40}", sys.argv[2]):
+            raise Stop("usage: task merge PR=<number> HEAD=<the 40 characters of the hash of the commit that you reviewed>", 2)
         if not sys.stdin.isatty():
             raise Stop("the question needs a terminal, and this is not one", 2)
-        merge(int(sys.argv[1]), done)
+        merge(int(sys.argv[1]), sys.argv[2], done)
     except Stop as stop:
         why = str(stop)
         say(f"{why}{'' if why.endswith(chr(10)) else '. '}{done[-1]}")

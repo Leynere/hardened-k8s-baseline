@@ -145,11 +145,11 @@ tasks:
       - python3 -I scripts/with-values.py {{shellQuote .STACK}} {{.CLI_ARGS}}
 
   merge:
-    desc: "Merge a pull request into main, as one commit that the maintainer signs: task merge PR=<number>"
+    desc: "Merge a pull request into main, as one commit that the maintainer signs: task merge PR=<number> HEAD=<full hash of the reviewed commit>"
     interactive: true
-    requires: {vars: [PR]}
+    requires: {vars: [PR, HEAD]}
     cmds:
-      - python3 -I scripts/merge.py {{shellQuote .PR}}
+      - python3 -I scripts/merge.py {{shellQuote .PR}} {{shellQuote .HEAD}}
 
   check-state:
     desc: "Look for a secret in the states that CI can read, with values pasted in a prompt"
