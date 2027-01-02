@@ -82,6 +82,11 @@ tasks:
     cmds:
       - bash scripts/test-collections.sh
 
+  test-merge:
+    desc: Test task merge on local repositories, without any account
+    cmds:
+      - python3 -I scripts/test-merge.py
+
   test-ansible:
     desc: Set up a Debian 13 container as the server, with Debian's Ansible, and test it (needs Docker)
     cmds:
@@ -108,6 +113,7 @@ tasks:
       - task: test-terraform
       - task: test-check-state
       - task: test-collections
+      - task: test-merge
       - task: test-ansible
       - task: zizmor
       - task: renovate-config
