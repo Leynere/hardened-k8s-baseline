@@ -375,7 +375,7 @@ def no_secret(tip: str, commit: str) -> None:
 
 
 def not_forbidden(tip: str, commit: str, message: str) -> None:
-    """The hook of `main`, on the files, their names and the message."""
+    """The hook of `main`, on the files, their names, the message, the author and the committer."""
     raw = git("diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", tip, commit).split("\0")
     files = []
     for entry, path in zip(raw[::2], raw[1::2]):
@@ -384,10 +384,11 @@ def not_forbidden(tip: str, commit: str, message: str) -> None:
             raise Stop("the pull request adds or changes a submodule, which nothing here checks")
         if status != "D":
             files.append((path, blob))
+    people = git("show", "--no-patch", "--no-show-signature", "--format=%an%n%ae%n%cn%n%ce", commit)
     with tempfile.TemporaryDirectory() as folder:
         # Numbers, and never the names of the branch, which could lead elsewhere.
         names = Path(folder, "names")
-        names.write_bytes("\n".join([*(path for path, _ in files), message]).encode(errors="surrogateescape"))
+        names.write_bytes("\n".join([*(path for path, _ in files), people, message]).encode(errors="surrogateescape"))
         for n, (_, blob) in enumerate(files):
             done = run_git("cat-file", "blob", blob)
             if done.returncode:
@@ -400,7 +401,8 @@ def not_forbidden(tip: str, commit: str, message: str) -> None:
         said = text_of(done.stderr).splitlines()
         if f"forbidden-values: {names} holds a value from .forbidden-values" in said:
             # No name then: it can be the one that holds the value.
-            raise Stop("a value of .forbidden-values is in the name of a file, or in the message")
+            raise Stop("a value of .forbidden-values is in the name of a file, in the message, "
+                       "or in the name or the email of the author or the committer")
         wrong = [ascii(path) for n, (path, _) in enumerate(files)
                  if f"forbidden-values: {Path(folder, str(n))} holds a value from .forbidden-values" in said]
     if wrong:

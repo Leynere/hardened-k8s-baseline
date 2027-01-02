@@ -487,6 +487,16 @@ def forbids(world: World) -> None:
     (world.repo / ".forbidden-values").write_text(f"# invented\n{FORBIDDEN}\n")
 
 
+def forbids_committer(name: str) -> Act:
+    """The maintainer's git configuration holds the value."""
+
+    def prepare(world: World) -> None:
+        forbids(world)
+        world.git("config", "--global", name, FORBIDDEN)
+
+    return prepare
+
+
 def gitleaks_is(script: str) -> Act:
     def prepare(world: World) -> None:
         (world.bin / "gitleaks").write_text(f"#!/bin/sh\n{script}\n")
@@ -530,6 +540,7 @@ CLOSING = "WARNING: this merge closes "
 BAD_TIP = "is not signed by the key of user.signingKey"
 SECRETS = (ASKS, TOKEN)
 VALUES = (ASKS, FORBIDDEN)
+NOT_IN_A_FILE = "is in the name of a file, in the message, or in the name or the email of the author or the committer"
 
 CASES = [
     # Merged.
@@ -598,10 +609,15 @@ CASES = [
     partial(stops, "gitleaks is not installed", "gitleaks did not run", prepare=without_gitleaks, command='PATH="$HOME/commands" task merge PR=7'),
     partial(stops, "a forbidden value in a file", "a value of .forbidden-values is in 'docs/a'", never=VALUES, prepare=forbids,
             branch=holding({"docs/a": f"x {FORBIDDEN.upper()}\n"})),
-    partial(stops, "a forbidden value in the name of a file", "is in the name of a file, or in the message", never=VALUES, prepare=forbids,
+    partial(stops, "a forbidden value in the name of a file", NOT_IN_A_FILE, never=VALUES, prepare=forbids,
             branch=holding({f"docs/{FORBIDDEN}": "a\n"})),
-    partial(stops, "a forbidden value in the message", "is in the name of a file, or in the message", never=VALUES, prepare=forbids,
+    partial(stops, "a forbidden value in the message", NOT_IN_A_FILE, never=VALUES, prepare=forbids,
             branch=holding({"a": "a\n"}, f"feat: a\n\n{FORBIDDEN}")),
+    *(partial(stops, f"a forbidden value in the author's {what}", NOT_IN_A_FILE, never=VALUES, prepare=forbids,
+              branch=partial(World.commit, files={"a": "a\n"}, author=author))
+      for what, author in (("name", (FORBIDDEN, CONTRIBUTOR[1])), ("email", (CONTRIBUTOR[0], f"{FORBIDDEN}@example.net")))),
+    *(partial(stops, f"a forbidden value in the committer's {what}", NOT_IN_A_FILE, never=VALUES, prepare=forbids_committer(f"user.{what}"))
+      for what in ("name", "email")),
     # The API.
     partial(stops, "the API: HTTP 404", "GitHub's API answers HTTP 404", prepare=given(first=[(404, {})])),
     partial(stops, "the API: a redirect, not followed", "GitHub's API answers HTTP 302", prepare=given(first=[(302, {"Location": "/elsewhere"})])),

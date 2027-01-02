@@ -92,7 +92,7 @@ It stops before it signs, and pushes nothing, when:
 - the name of its branch holds a character outside `A-Z a-z 0-9 . _ / -`;
 - its branch moved, or does not descend from the tip of `main`;
 - a check that the ruleset of `main` requires is missing, or any check is not a success: one that is skipped, still runs or waits for an approval stops it too;
-- gitleaks finds a secret or fails, or a file, a file name or the message holds a value of `.forbidden-values`. Without that list, it says so and goes on;
+- gitleaks finds a secret or fails, or a file, a file name, the message, or the name or the email of the author or the committer holds a value of `.forbidden-values`. Without that list, it says so and goes on;
 - it adds or changes a submodule;
 - its title, a message or an author holds a character that a terminal does not show.
 
